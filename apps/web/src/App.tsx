@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Dashboard from "./pages/Dashboard";
+import WholesaleScanner from "./pages/WholesaleScanner";
 import Properties from "./pages/Properties";
 import PropertyDetail from "./pages/PropertyDetail";
 import  Intake  from "./pages/Intake";
@@ -43,6 +44,7 @@ export default function App() {
         />
         <Route path="/share" element={<ProtectedRoute><Share /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
+      <Route path="/wholesale-scanner" element={<ProtectedRoute><WholesaleScanner /></ProtectedRoute>} />
       </Routes>
     </BrowserRouter>
   );

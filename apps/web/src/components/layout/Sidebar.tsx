@@ -30,6 +30,7 @@ export default function Sidebar() {
 
       <p><Link to="/properties" style={{color:"white"}}>Properties</Link></p>
 
+      <p><Link to="/wholesale-scanner" style={{color:"white"}}>Wholesale Scanner</Link></p>
       <p><Link to="/settings" style={{color:"white"}}>Settings</Link></p>
     </div>
   );
