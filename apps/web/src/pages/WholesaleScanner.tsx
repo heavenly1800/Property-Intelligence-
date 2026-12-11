@@ -1,66 +1,45 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link, useMatch } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
-
-type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean };
-type Deal = {
-  address: string;
-  category: string;
-  asking_price: number;
-  market_value_proxy: number | null;
-  market_value_low?: number | null;
-  market_value_high?: number | null;
-  net_assignment_at_asking_proxy: number | null;
-  downside_net: number | null;
-  downside_max_seller_offer?: number | null;
-  downside_required_seller_discount_pct?: number | null;
-  upside_net: number | null;
-  buyer_purchase_closing_estimate: number | null;
-  buyer_resale_cost_estimate: number | null;
-  max_seller_offer_for_target_fee: number | null;
-  required_seller_discount_dollars: number | null;
-  net_margin_at_asking_pct: number | null;
-  comp_quality: string;
-  comparable_evidence_quality?: string;
-  comparable_evidence_score?: number;
-  evidence_score_components?: Record<string, number>;
-  arv_verification_status?: string;
-  rehab_estimate_basis?: string;
-  rehab_scenarios?: { conservative: number; central: number; optimistic: number };
-  sold_comp_count: number;
-  flags: string;
-  listing_search_url: string;
-};
-type Comp = {
-  subject: string;
-  comp_address: string | null;
-  sale_price: number;
-  sale_date: string;
-  sqft: number;
-  distance_miles: number;
-  valuation_weight?: number | null;
-};
-type Result = {
-  rows: Deal[];
-  comparables: Comp[];
-  budget: Budget;
-  screened: number;
-  listing_count: number;
-  sold_count: number;
-  valuation_engine_version?: string;
-};
-const defaults = { max_price: 200000, repair: 35000, holding: 12000, buy_rate: 2, resale_rate: 7, investor_margin: 15, own_cost: 1500, target_fee: 10000 };
+import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
+import {
+  analysisPath, analysisPattern, scannerDefaults as defaults, scannerPath, scanAssumptions,
+  selectedComparables, selectedDeal, usd,
+} from "./wholesaleAnalysisModel";
+import type { Budget, ScannerAssumptions, ScanResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 const labels: Record<keyof typeof defaults, string> = { max_price: "Maximum asking price ($)", repair: "Repairs ($)", holding: "Holding / financing ($)", buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)", own_cost: "Wholesaler expenses ($)", target_fee: "Target net income ($)" };
-const usd = (n: number | null | undefined) =>
-  n == null ? "—" : n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const compWeight = (weight: number) =>
   weight.toLocaleString("en-US", { style: "percent", maximumFractionDigits: 1 });
+
 export default function WholesaleScanner() {
-  const [city,setCity] = useState("Toledo"); const [state,setState] = useState("OH");
-  const [inputs,setInputs] = useState(defaults); const [result,setResult] = useState<Result|null>(null);
-  const [budget,setBudget] = useState<Budget|null>(null); const [busy,setBusy] = useState(false); const [error,setError] = useState("");
-  const [filter,setFilter] = useState(""); const [query,setQuery] = useState("");
+  const { session, organizationId } = useAuth();
+  return <WholesaleMarket key={JSON.stringify([session?.user.id, organizationId])} />;
+}
+
+function WholesaleMarket() {
+  const [city, setCity] = useState("Toledo");
+  const [state, setState] = useState("OH");
+  const [inputs, setInputs] = useState(defaults);
+  const [lastAssumptions, setLastAssumptions] = useState<ScannerAssumptions>(scanAssumptions(defaults));
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  const [query, setQuery] = useState("");
   const [allowLive, setAllowLive] = useState(false);
+  const [workspaces, setWorkspaces] = useState<Record<string, WorkspaceNotes>>({});
+  const resultsScroll = useRef<number | null>(null);
+  const route = useMatch(analysisPattern);
+  const propertyId = route?.params.propertyId;
+
+  useLayoutEffect(() => {
+    if (!propertyId && resultsScroll.current != null) {
+      window.scrollTo(0, resultsScroll.current);
+      resultsScroll.current = null;
+    }
+  }, [propertyId]);
 
   async function scan() {
     if (busy) return;
@@ -71,9 +50,40 @@ export default function WholesaleScanner() {
       "? Cached data will be reused when available."
     )) return;
 
-    setAllowLive(false); setBusy(true); setError(""); setResult(null); try { const r = await api.post<Result>("/wholesale-scanner/scan", {city:city.trim(),state:state.toUpperCase(),allow_live:allowLive,...inputs,buy_rate:inputs.buy_rate/100,resale_rate:inputs.resale_rate/100,investor_margin:inputs.investor_margin/100}); setResult(r); setBudget(r.budget); } catch(e) {setError(e instanceof Error ? e.message : "Scan failed; check local backend and cached city.");} finally {setBusy(false);} }
+    const assumptions = scanAssumptions(inputs);
+    setAllowLive(false);
+    setBusy(true);
+    setError("");
+    setResult(null);
+    setWorkspaces({});
+    try {
+      const response = await api.post<ScanResult>("/wholesale-scanner/scan", {
+        city: city.trim(), state: state.toUpperCase(), allow_live: allowLive, ...assumptions,
+      });
+      setResult(response);
+      setBudget(response.budget);
+      setLastAssumptions(response.underwriting_inputs ?? assumptions);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Scan failed. Check the backend and cached market.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function status() { setError(""); try {setBudget(await api.get<Budget>("/wholesale-scanner/status"));} catch(e) {setError(e instanceof Error ? e.message : "Budget unavailable");} }
   const visible = (result?.rows ?? []).filter(r=>(!filter||r.category===filter)&&r.address.toLowerCase().includes(query.toLowerCase()));
+  if (route) {
+    const row = selectedDeal(result, propertyId ?? "");
+    if (!result || !row?.property_id) return <main className="acquisition-workspace">
+      <h1>Market snapshot unavailable</h1>
+      <p>Open a property from a market search in this tab.</p>
+      <Link to={scannerPath}>Return to market scanner</Link>
+    </main>;
+    const id = row.property_id;
+    return <WholesalePropertyAnalysis key={id} row={row} market={result}
+      assumptions={lastAssumptions} comps={selectedComparables(result, row)} notes={workspaces[id]}
+      updateNotes={update => setWorkspaces(current => ({ ...current, [id]: update(current[id] ?? {}) }))} />;
+  }
+
   return <main style={{padding:24,maxWidth:1600,margin:"auto"}}>
   <section style={{padding:16,marginBottom:20,border:"1px solid #64748b",borderRadius:12}}>
     <h3>Market Search Mode</h3>
@@ -113,9 +123,11 @@ export default function WholesaleScanner() {
         "Property / comps", "Category", "Asking", "Market estimate", "Base net", "Downside net",
         "Upside net", "Buyer closing", "Resale costs", "Max seller offer", "Required discount", "Net margin",
       ].map(heading => <th key={heading} style={{ padding: 8 }}>{heading}</th>)}</tr></thead>
-      <tbody>{visible.map((row, index) => <tr key={`${row.address}-${index}`} style={{ borderTop: "1px solid #64748b" }}>
+      <tbody>{visible.map((row, index) => <tr key={row.property_id ?? `${row.address}-${index}`} style={{ borderTop: "1px solid #64748b" }}>
         <td style={{ padding: 8, minWidth: 240 }}>
           <a href={row.listing_search_url} target="_blank" rel="noreferrer">{row.address}</a>
+          {row.property_id && <p><Link to={analysisPath(row.property_id)}
+            onClick={() => { resultsScroll.current = window.scrollY; }}>Analyze property</Link></p>}
           <details>
             <summary>{row.sold_comp_count} comps · {row.comparable_evidence_quality ?? row.comp_quality}
               {row.comparable_evidence_score != null && <> · {row.comparable_evidence_score}/100 evidence</>}
@@ -132,7 +144,7 @@ export default function WholesaleScanner() {
             {row.evidence_score_components && Object.entries(row.evidence_score_components).map(([component, points]) =>
               <div key={component}>{component.replaceAll("_", " ")} · {points} pts</div>
             )}
-            {result.comparables.filter(comp => comp.subject === row.address).map((comp, compIndex) => <p key={compIndex}>
+            {selectedComparables(result, row).map((comp, compIndex) => <p key={compIndex}>
               {comp.comp_address ?? "Address unavailable"} · {usd(comp.sale_price)} · {comp.sale_date?.slice(0, 10)}
               {" · "}{comp.distance_miles} mi · {comp.sqft} sqft
               {comp.valuation_weight != null && <> · {compWeight(comp.valuation_weight)} weight</>}

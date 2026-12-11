@@ -44,7 +44,7 @@ export default function App() {
         />
         <Route path="/share" element={<ProtectedRoute><Share /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
-      <Route path="/wholesale-scanner" element={<ProtectedRoute><WholesaleScanner /></ProtectedRoute>} />
+      <Route path="/wholesale-scanner/*" element={<ProtectedRoute><WholesaleScanner /></ProtectedRoute>} />
       </Routes>
     </BrowserRouter>
   );

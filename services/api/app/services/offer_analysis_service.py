@@ -1,8 +1,8 @@
-import math
 from datetime import datetime, timezone
 
 from app.core.settings import get_settings
 from app.services.strategy_analysis_service import DealStrategyEngine
+from app.services.wholesale_underwriting_service import buyer_ceiling, offer_range, round_offer, seller_ceiling
 
 
 class OfferCalculator:
@@ -12,13 +12,12 @@ class OfferCalculator:
     @staticmethod
     def _round_down(value: float) -> float:
         increment = get_settings().OFFER_ROUNDING_INCREMENT
-        return max(0, math.floor(value / increment) * increment)
+        return round_offer(value, increment)
 
     @classmethod
     def _range(cls, mao: float) -> tuple[float, float, float]:
         buffer = get_settings().OFFER_NEGOTIATION_BUFFER_PERCENTAGE
-        high = cls._round_down(mao); recommended = min(high, cls._round_down(high * (1 - buffer))); low = min(recommended, cls._round_down(high * (1 - 2 * buffer)))
-        return low, recommended, high
+        return offer_range(mao, buffer, get_settings().OFFER_ROUNDING_INCREMENT)
 
     @classmethod
     def warnings(cls, inputs: dict, strategy: str) -> list[str]:
@@ -46,9 +45,10 @@ class OfferCalculator:
             if rehab_low is None or rehab_high is None: blockers.append("unknown rehab")
             if not blockers:
                 spread = max(s.OFFER_ASSIGNMENT_FEE_TARGET, s.OFFER_DESIRED_WHOLESALE_SPREAD)
-                ceiling_low = value_low * s.OFFER_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE - rehab_high
-                ceiling_high = value_high * s.OFFER_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE - rehab_low
-                mao = min(ceiling_low, ceiling_high) - spread; metric_label = "assignment spread"
+                resale_allowance = 1 - s.OFFER_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE
+                ceiling_low = buyer_ceiling(value_low, rehab_high, 0, 0, resale_allowance, 0)
+                ceiling_high = buyer_ceiling(value_high, rehab_low, 0, 0, resale_allowance, 0)
+                mao = seller_ceiling(min(ceiling_low, ceiling_high), 0, spread); metric_label = "assignment spread"
                 notes.append(f"Investor ceiling = value × {s.OFFER_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE:.0%} − rehab; MAO = conservative ceiling − max(assignment target, desired spread).")
         elif strategy == "flip":
             if value_low is None or value_high is None: blockers.append("insufficient ARV evidence")
@@ -89,8 +89,7 @@ class OfferCalculator:
                 strengths.append("Asking price is below the calculated investment ceiling.")
             low, recommended, high = cls._range(offer_ceiling)
             if strategy == "wholesale":
-                conservative_ceiling = value_low * s.OFFER_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE - rehab_high
-                metric_low = metric_high = conservative_ceiling - recommended
+                metric_low = metric_high = ceiling_low - recommended
             elif strategy in ("flip", "wholetail"):
                 sale_rate = s.OFFER_RESALE_CLOSING_COST_PERCENTAGE + s.OFFER_DISPOSITION_AGENT_PERCENTAGE
                 metric_low = value_low * (1-sale_rate) - recommended*(1+s.OFFER_PURCHASE_CLOSING_COST_PERCENTAGE) - rehab_high - s.OFFER_HOLDING_COST_ALLOWANCE

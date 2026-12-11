@@ -13,6 +13,10 @@ class FinancingAnalysisService:
         return float(value) if isinstance(value, (int, float)) else None
 
     @staticmethod
+    def interest_only_interest(principal, annual_rate, months):
+        return principal * (annual_rate / 12) * months
+
+    @staticmethod
     def payment(principal, annual_rate, months):
         if not principal or not months: return 0.0
         rate = annual_rate / 12
@@ -68,7 +72,7 @@ class FinancingAnalysisService:
         amort_months = (amort_years or 30) * 12; term = term or amort_months
         io_months = min(scenario.get("interest_only_months") or 0, term)
         monthly_pi = cls.payment(loan, rate, amort_months)
-        monthly_io = loan * rate / 12
+        monthly_io = cls.interest_only_interest(loan, rate, 1)
         active_debt = monthly_io if io_months else monthly_pi
         annual_debt = active_debt * 12
         purchase_closing = (purchase or 0) * settings.STRATEGY_PURCHASE_CLOSING_COST_PERCENTAGE

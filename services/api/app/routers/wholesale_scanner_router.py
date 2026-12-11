@@ -1,15 +1,17 @@
 """Wholesale scanner using centralized cache and guarded provider access."""
-import importlib.util
 import math
 import os
-from pathlib import Path
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Annotated
 from urllib.parse import urlencode
-from app.routers.wholesale_rentcast import fetch, read_budget
+from app.routers.wholesale_rentcast import fetch
 from app.core.auth import require_permission
 from app.infrastructure.database.supabase import service_supabase
-from fastapi import APIRouter, HTTPException, Request
+from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
+from app.services.repair_cost_service import RepairCostService
+from app.services.wholesale_underwriting_service import analyze_wholesale
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix='/wholesale-scanner', tags=['wholesale-scanner'])
@@ -120,7 +122,32 @@ def scan(data: ScanInput, request: Request):
         'comparables': comps,
         'budget': budget(),
         'requests_made': listing_requests + sold_requests,
+        'screened_at': datetime.now(timezone.utc).isoformat(),
+        'underwriting_inputs': data.model_dump(exclude={'city', 'state', 'allow_live'}),
         'valuation_engine_version': mod.VALUATION_ENGINE_VERSION,
         'valuation_type': 'provisional market-value proxy; not verified ARV',
         'coverage': 'one Supabase cached page per endpoint'
     }
+
+
+@router.get('/repair-catalog')
+def repair_catalog(
+    request: Request,
+    state: Annotated[str, Query(pattern=r'^[A-Za-z]{2}$')],
+    city: Annotated[str, Query(max_length=100)] = "",
+    county: Annotated[str, Query(max_length=100)] = "",
+    zip_code: Annotated[str, Query(max_length=12)] = "",
+):
+    local_only(request)
+    require_permission("analysis.read")
+    try:
+        return RepairCostService.scenario_catalog(dict(state=state, city=city, county=county, zip_code=zip_code))
+    except Exception:
+        raise HTTPException(503, "Regional repair catalog unavailable. Bundled assumptions are still available.") from None
+
+
+@router.post('/underwrite')
+def underwrite(data: WholesaleUnderwritingInput, request: Request):
+    local_only(request)
+    require_permission("analysis.manage")
+    return analyze_wholesale(data)
