@@ -108,7 +108,7 @@ def cache_screen_time(data, entries):
     return screened
 
 
-def save_opportunity(data, organization_id):
+def save_opportunity(data, organization_id, actor):
     existing = WholesaleOpportunityRepository.find_scanner(organization_id, str(data.scanner_id))
     if existing:
         return {"property_id": existing["property_id"], "created": False, "has_analysis": True}
@@ -145,6 +145,7 @@ def save_opportunity(data, organization_id):
     original = snapshot(baseline)
     current = snapshot(canonical_underwriting(data.underwriting, baseline)) if data.underwriting else original
     return WholesaleOpportunityRepository.save({
+        "p_organization_id": organization_id, "p_actor_id": actor,
         "p_scanner_id": str(data.scanner_id), "p_provider_id": source_id,
         "p_property": facts, "p_listing": {"source": SOURCE_NAME, "provider_property_id": source_id, **facts},
         "p_market": {
@@ -170,11 +171,10 @@ def update_opportunity(organization_id, actor, property_id, data):
     if original["version"] != data.expected_version:
         raise HTTPException(409, "This opportunity has newer underwriting. Reload it before saving changes.")
     baseline = WholesaleUnderwritingInput.model_validate(original["original_underwriting"]["assumptions"])
-    updated = WholesaleOpportunityRepository.update(organization_id, property_id, data.expected_version, {
-        "current_underwriting": snapshot(canonical_underwriting(data.underwriting, baseline)),
-        "checklist": list(dict.fromkeys(data.checklist)), "version": data.expected_version + 1,
-        "updated_by": actor, "updated_at": datetime.now(timezone.utc).isoformat(),
-    })
+    updated = WholesaleOpportunityRepository.update(
+        organization_id, actor, property_id, data.expected_version,
+        snapshot(canonical_underwriting(data.underwriting, baseline)), list(dict.fromkeys(data.checklist)),
+    )
     if updated is None:
         raise HTTPException(409, "This opportunity has newer underwriting. Reload it before saving changes.")
     return updated

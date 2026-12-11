@@ -15,8 +15,12 @@ from fastapi import APIRouter, HTTPException, Query, Request
 router = APIRouter(prefix='/wholesale-scanner', tags=['wholesale-scanner'])
 
 
+def cloud_scanner_enabled():
+    return os.getenv("PI_CLOUD_WHOLESALE_SCANNER") == "1"
+
+
 def local_only(request: Request):
-    if os.getenv("PI_CLOUD_WHOLESALE_SCANNER") == "1":
+    if cloud_scanner_enabled():
         return
 
     if (
@@ -127,7 +131,7 @@ def save_to_crm(data: SaveOpportunityInput, request: Request):
     local_only(request)
     require_permission("property.create")
     ctx = require_permission("crm.manage")
-    return save_opportunity(data, ctx.organization_id)
+    return save_opportunity(data, ctx.organization_id, ctx.user_id)
 
 
 @router.get('/opportunities/{property_id}')

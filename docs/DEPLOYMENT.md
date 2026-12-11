@@ -13,14 +13,14 @@ Backend-only secrets are `SUPABASE_SERVICE_ROLE_KEY` and `OPENAI_API_KEY`. They 
 
 1. Create a separate staging Supabase project and enable email/password Auth.
 2. Configure Site URL and allowed redirects for the exact staging frontend origin and `/update-password`.
-3. Apply `database/migrations/001_create_properties.sql` through `022_add_scanner_execution_lock.sql` in order.
+3. Apply database migrations through `025_add_wholesale_opportunities.sql` in order on a new project. On an existing staging project, follow the backup, migration and verification sequence in the staging runbook.
 4. Create a test Auth user and bootstrap the migrated development organization.
 5. Run SQL checks as authenticated viewer, analyst, manager, admin, suspended user, and service role. Confirm cross-organization `SELECT`, `INSERT`, `UPDATE`, and `DELETE` attempts fail and service-role maintenance succeeds.
 6. Enable Supabase backups/PITR appropriate to the deployment tier before real data is accepted.
 
 ## Deploy
 
-Copy `.env.staging.example` to an untracked `.env.staging`, replace every placeholder, and keep communications disabled. Validate with:
+Copy `.env.staging.example` to an untracked `.env.staging`, replace every placeholder, and keep AI analysis and communications disabled for acceptance. Validate with:
 
 ```powershell
 docker compose --env-file .env.staging -f docker-compose.staging.yml config

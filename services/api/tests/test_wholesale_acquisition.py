@@ -53,7 +53,7 @@ class WholesaleAcquisitionTest(unittest.TestCase):
                 patch.object(wholesale_rentcast, "service_supabase") as provider_db:
             result = service.save_opportunity(self.request(
                 underwriting=edited, checklist=[REVIEW_ITEM, REVIEW_ITEM], note="<script>plain user note</script>"
-            ), "org-a")
+            ), "org-a", "member-a")
         self.assertTrue(result["created"])
         existing.assert_called_once_with("org-a", self.scanner_id)
         cache.assert_called_once_with("Toledo", "OH", include_payload=True)
@@ -61,6 +61,8 @@ class WholesaleAcquisitionTest(unittest.TestCase):
         provider_db.rpc.assert_not_called()
 
         payload = save.call_args.args[0]
+        self.assertEqual(payload["p_organization_id"], "org-a")
+        self.assertEqual(payload["p_actor_id"], "member-a")
         self.assertEqual(payload["p_provider_id"], self.subject["id"])
         self.assertEqual(payload["p_property"]["address"], self.subject["formattedAddress"])
         self.assertEqual(payload["p_property"]["year_built"], 1968)
@@ -82,7 +84,7 @@ class WholesaleAcquisitionTest(unittest.TestCase):
     def test_duplicate_scanner_id_returns_existing_without_research_writes_or_cache(self):
         with patch.object(WholesaleOpportunityRepository, "find_scanner", return_value={"property_id": "A"}) as existing, \
                 patch.object(service, "market_cache") as cache, patch.object(WholesaleOpportunityRepository, "save") as save:
-            result = service.save_opportunity(self.request(), "org-a")
+            result = service.save_opportunity(self.request(), "org-a", "member-a")
         self.assertEqual(result, {"property_id": "A", "created": False, "has_analysis": True})
         existing.assert_called_once_with("org-a", self.scanner_id)
         cache.assert_not_called()
@@ -93,7 +95,7 @@ class WholesaleAcquisitionTest(unittest.TestCase):
         with patch.object(WholesaleOpportunityRepository, "find_scanner", return_value=None), \
                 patch.object(service, "market_cache", return_value=self.cache), \
                 patch.object(WholesaleOpportunityRepository, "save", return_value=outcome) as save:
-            self.assertEqual(service.save_opportunity(self.request(note="new note"), "org-a"), outcome)
+            self.assertEqual(service.save_opportunity(self.request(note="new note"), "org-a", "member-a"), outcome)
         save.assert_called_once()
 
     def test_cache_miss_and_forged_identity_do_not_save_or_fetch_provider(self):
@@ -102,10 +104,10 @@ class WholesaleAcquisitionTest(unittest.TestCase):
                 patch.object(WholesaleOpportunityRepository, "save") as save, \
                 patch.object(wholesale_rentcast, "fetch") as live:
             with self.assertRaises(HTTPException) as miss:
-                service.save_opportunity(self.request(), "org-a")
+                service.save_opportunity(self.request(), "org-a", "member-a")
             forged = self.request().model_copy(update={"scanner_id": "forged-id"})
             with self.assertRaises(HTTPException) as absent:
-                service.save_opportunity(forged, "org-a")
+                service.save_opportunity(forged, "org-a", "member-a")
         self.assertEqual(miss.exception.status_code, 409)
         self.assertEqual(absent.exception.status_code, 404)
         save.assert_not_called()
@@ -122,11 +124,10 @@ class WholesaleAcquisitionTest(unittest.TestCase):
                 patch.object(WholesaleOpportunityRepository, "update", side_effect=[{"version": 3}, None]) as update:
             self.assertEqual(service.update_opportunity("org-a", "member-a", "P", request), {"version": 3})
             get.assert_called_once_with("org-a", "P")
-            self.assertEqual(update.call_args.args[:3], ("org-a", "P", 2))
-            changes = update.call_args.args[3]
-            self.assertEqual(changes["current_underwriting"]["results"]["scenarios"]["central"]["resale_value"], 230_000)
-            self.assertEqual(changes["checklist"], [REVIEW_ITEM])
-            self.assertEqual(changes["updated_by"], "member-a")
+            self.assertEqual(update.call_args.args[:4], ("org-a", "member-a", "P", 2))
+            changes, checklist = update.call_args.args[4:]
+            self.assertEqual(changes["results"]["scenarios"]["central"]["resale_value"], 230_000)
+            self.assertEqual(checklist, [REVIEW_ITEM])
             self.assertNotIn("original_underwriting", changes)
             with self.assertRaises(HTTPException) as conflict:
                 service.update_opportunity("org-a", "member-a", "P", request)
@@ -163,6 +164,7 @@ class WholesaleAcquisitionTest(unittest.TestCase):
         for addition in (
             {"allow_live": True}, {"market_snapshot": {}}, {"checklist": ["Verified ARV"]},
             {"assumptions": {"resale_rate": .99}}, {"scanner_id": "not-a-uuid"},
+            {"organization_id": "other-org"}, {"actor_id": "other-user"},
         ):
             self.assertEqual(client.post("/wholesale-scanner/opportunities", json={**body, **addition}).status_code, 422)
 
@@ -176,6 +178,31 @@ class WholesaleAcquisitionTest(unittest.TestCase):
                    return_value=SimpleNamespace(table=Mock(return_value=table))):
             self.assertIsNone(WholesaleOpportunityRepository.get("org-a", "P"))
         table.select.return_value.eq.assert_called_once_with("organization_id", "org-a")
+
+    def test_write_repository_only_uses_scoped_rpc_arguments_on_backend_client(self):
+        backend = Mock()
+        backend.rpc.return_value.execute.return_value.data = [{"version": 2}]
+        with patch("app.infrastructure.database.wholesale_opportunity_repository.service_supabase", backend), \
+                patch("app.infrastructure.database.wholesale_opportunity_repository.request_supabase") as browser:
+            self.assertEqual(WholesaleOpportunityRepository.update("org", "member", "P", 1, {"draft": True}, []),
+                             {"version": 2})
+            browser.assert_not_called()
+        backend.rpc.assert_called_once_with("update_wholesale_underwriting", {
+            "p_organization_id": "org", "p_actor_id": "member", "p_property_id": "P", "p_expected_version": 1,
+            "p_current": {"draft": True}, "p_checklist": [],
+        })
+
+    def test_save_route_takes_actor_and_organization_only_from_verified_context(self):
+        app = FastAPI()
+        app.include_router(wholesale_scanner_router.router)
+        current = SimpleNamespace(organization_id="org-b", user_id="member-b")
+        with patch.dict("os.environ", {"PI_CLOUD_WHOLESALE_SCANNER": "1"}), \
+                patch.object(wholesale_scanner_router, "require_permission", return_value=current) as permission, \
+                patch.object(wholesale_scanner_router, "save_opportunity", return_value={"property_id": "P"}) as save:
+            response = TestClient(app).post("/wholesale-scanner/opportunities", json=self.request().model_dump(mode="json"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([call.args for call in permission.call_args_list], [("property.create",), ("crm.manage",)])
+        self.assertEqual(save.call_args.args[1:], ("org-b", "member-b"))
 
     def test_pipeline_stage_change_uses_authenticated_actor(self):
         app = FastAPI()
@@ -196,8 +223,8 @@ class WholesaleAcquisitionTest(unittest.TestCase):
         for contract in (
             "FOREIGN KEY (organization_id, property_id)", "UNIQUE (organization_id, scanner_id)",
             "UNIQUE (organization_id, property_identity)", "ENABLE ROW LEVEL SECURITY",
-            "organization_id = public.request_organization_id()", "public.org_can_write(org)",
+            "organization_id = public.request_organization_id()", "public.require_wholesale_writer(p_organization_id, p_actor_id)",
             "SECURITY INVOKER", "pg_advisory_xact_lock", "public.wholesale_property_identity(p.address, p.city, p.state)",
-            "FROM PUBLIC, anon", "GRANT UPDATE (current_underwriting, checklist, version, updated_at, updated_by)",
+            "FROM PUBLIC, anon, authenticated", "FOR SHARE", "opportunity.version = p_expected_version",
         ):
             self.assertIn(contract, sql)

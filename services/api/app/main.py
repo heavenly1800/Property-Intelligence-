@@ -27,7 +27,7 @@ from app.routers.research import router as research_router
 from app.routers.share_intake import router as share_intake_router
 from app.routers.strategy_analysis import router as strategy_analysis_router
 
-from app.routers.wholesale_scanner_router import router as wholesale_router
+from app.routers.wholesale_scanner_router import cloud_scanner_enabled, router as wholesale_router
 
 ROUTERS = [wholesale_router, property_router, opportunity_router, intake_router, research_router, decision_router, buyers_router, media_router,
            share_intake_router, repair_costs_router, comparables_router, strategy_analysis_router,
@@ -87,13 +87,25 @@ def create_app() -> FastAPI:
     async def health_ready():
         from fastapi.responses import JSONResponse
         errors = settings.validation_errors()
+        checks = {"configuration": not errors, "supabase": False}
         if not errors:
             try:
                 service_supabase.table("organizations").select("organization_id").limit(1).execute()
             except Exception:
                 errors.append("Supabase connectivity check failed.")
+            else:
+                checks["supabase"] = True
+        if cloud_scanner_enabled():
+            checks["wholesale_crm"] = False
+            if checks["supabase"]:
+                try:
+                    service_supabase.table("wholesale_opportunities").select("property_id,version").limit(1).execute()
+                except Exception:
+                    errors.append("Wholesale CRM schema check failed. Verify migration 025.")
+                else:
+                    checks["wholesale_crm"] = True
         status = 200 if not errors else 503
-        return JSONResponse({"status": "ready" if not errors else "not_ready", "checks": {"configuration": not settings.validation_errors(), "supabase": not errors}, "issues": errors}, status_code=status)
+        return JSONResponse({"status": "ready" if not errors else "not_ready", "checks": checks, "issues": errors}, status_code=status)
 
     @application.get("/health/version")
     async def health_version():

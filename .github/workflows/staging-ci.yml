@@ -64,5 +64,43 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Run wholesale frontend regressions
+        run: node --experimental-strip-types --test tests/wholesale-analysis.test.mjs tests/wholesale-market.test.mjs
+
       - name: Run TypeScript validation and production build
         run: npm run build
+
+  wholesale-migration:
+    name: Wholesale PostgreSQL migration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: pi_wholesale_migration_test
+          POSTGRES_PASSWORD: disposable-ci-fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pi_wholesale_migration_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rehearse migration and verify grants and rollback
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          psql=(docker exec -i "$POSTGRES_CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d pi_wholesale_migration_test)
+          "${psql[@]}" < database/tests/bootstrap_postgres.sql
+          for migration in database/migrations/0{01..24}_*.sql; do
+            "${psql[@]}" < "$migration"
+          done
+          "${psql[@]}" < database/tests/025_before_migration.sql
+          "${psql[@]}" < database/migrations/025_add_wholesale_opportunities.sql
+          "${psql[@]}" < database/tests/025_wholesale_opportunities.sql
+      - name: Verify concurrent saves and revisions
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 database/tests/025_concurrency.py
