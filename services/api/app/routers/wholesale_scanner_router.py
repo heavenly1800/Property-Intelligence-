@@ -1,4 +1,4 @@
-"""Local-only scanner using centralized Supabase cache. No RentCast calls."""
+"""Wholesale scanner using centralized cache and guarded provider access."""
 import importlib.util
 import math
 import os
@@ -120,6 +120,7 @@ def scan(data: ScanInput, request: Request):
         'comparables': comps,
         'budget': budget(),
         'requests_made': listing_requests + sold_requests,
+        'valuation_engine_version': mod.VALUATION_ENGINE_VERSION,
         'valuation_type': 'provisional market-value proxy; not verified ARV',
         'coverage': 'one Supabase cached page per endpoint'
     }

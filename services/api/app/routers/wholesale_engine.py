@@ -1,105 +1,364 @@
-"""Offline wholesale property analysis engine."""
+"""Offline wholesale screening, valuation, and underwriting."""
+
 import math
-import statistics
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date
 from urllib.parse import urlencode
 
-def num(x):
-    try:
-        v=float(x); return v if math.isfinite(v) else 0
-    except (ValueError,TypeError): return 0
+from app.routers.wholesale_valuation_v4 import (
+    MAX_DISTANCE_MILES,
+    MAX_SALE_AGE_DAYS,
+    MIN_COMPARABLES,
+    VERSION as VALUATION_ENGINE_VERSION,
+    evaluate_matches,
+    finite_number,
+    positive_median,
+)
 
-def distance(a,b):
-    if any(x.get(k) is None for x in (a,b) for k in ('latitude','longitude')): return math.inf
-    lat1,lat2=map(math.radians,[float(a['latitude']),float(b['latitude'])]); dl=math.radians(float(b['longitude'])-float(a['longitude']))
-    z=math.sin((lat2-lat1)/2)**2+math.cos(lat1)*math.cos(lat2)*math.sin(dl/2)**2
-    return 3958.8*2*math.asin(min(1,math.sqrt(z)))
+NEIGHBORHOOD_RADII = (0.5, 1, 2, MAX_DISTANCE_MILES)
+MAX_COMPARABLES = 8
+LISTING_RISK_TERMS = ("auction", "starting bid", "fire damage", "condemned", "cash only", "land only", "tear down")
+CATEGORY_ORDER = (
+    "Meets target provisionally",
+    "Positive but below target",
+    "Negotiation candidate",
+    "Verification required",
+    "Not viable under assumptions",
+    "Insufficient evidence",
+)
+MISSING_FIELD_LABELS = {
+    "coordinates": "location",
+    "property_type": "property type",
+    "bedrooms": "bedrooms",
+    "bathrooms": "bathrooms",
+    "days_on_market": "days on market",
+    "remarks": "listing remarks",
+}
 
-def analyze(listings,sales,a):
-    from collections import defaultdict
-    groups=defaultdict(set)
-    for s in sales:
-        price=num(s.get('lastSalePrice')); day=str(s.get('lastSaleDate') or '')[:10]
-        if price>0 and day and s.get('formattedAddress'):
-            groups[(price,day)].add(s['formattedAddress'])
-    suspect={k for k,v in groups.items() if len(v)>=3}
-    rows=[]; evidence=[]
-    for p in listings:
-        price=num(p.get('price')); sqft=num(p.get('squareFootage'))
-        if p.get('status')!='Active' or not 0<price<=a.max_price or sqft<=0: continue
-        matches=[]; seen=set(); excluded=0
-        for s in sales:
-            sid=s.get('id') or s.get('formattedAddress'); ss=num(s.get('squareFootage')); sp=num(s.get('lastSalePrice'))
-            if not sid or sid in seen or sid==p.get('id') or s.get('formattedAddress')==p.get('formattedAddress') or sp<=0 or not .75*sqft<=ss<=1.25*sqft: continue
-            if s.get('propertyType')!=p.get('propertyType'): continue
-            if any(p.get(k) is not None and s.get(k) is not None and abs(num(p[k])-num(s[k]))>1 for k in ('bedrooms','bathrooms')): continue
-            try: age=(date.today()-date.fromisoformat(s['lastSaleDate'][:10])).days
-            except (KeyError,TypeError,ValueError): continue
-            d=distance(p,s)
-            if not 0<=age<=180 or d>3: continue
-            seen.add(sid)
-            if (sp,str(s['lastSaleDate'])[:10]) in suspect:
-                excluded+=1; continue
-            matches.append((d,age,sp/ss,s))
-        matches.sort(key=lambda x:(x[0],x[1]))
-        # Prefer close evidence; widen only if fewer than three matches.
-        for radius in (.5,1,2,3):
-            subset=[m for m in matches if m[0]<=radius]
-            if len(subset)>=3: break
-        matches=subset[:8]
-        if len(matches)>=3:
-            center=statistics.median(m[2] for m in matches)
-            matches=[m for m in matches if .55*center<=m[2]<=1.45*center]
-        proxy=statistics.median(m[2] for m in matches)*sqft if len(matches)>=3 else None
-        flags=[]
-        if excluded: flags.append('possible grouped sales excluded')
-        if price<20000 or (proxy and price<.25*proxy): flags.append('extreme asking price; verify auction/title/listing')
-        text=' '.join(str(p.get(k) or '') for k in ('description','listingDescription','remarks')).lower()
-        for term in ('auction','starting bid','fire damage','condemned','cash only','land only','tear down'):
-            if term in text: flags.append('listing text: '+term)
-        if not text: flags.append('listing remarks unavailable')
-        quality='insufficient' if proxy is None else ('stronger' if len(matches)>=5 and max(m[0] for m in matches)<=1 else 'limited')
-        if quality=='limited': flags.append('limited comparable evidence')
-        row={'address':p.get('formattedAddress'),'asking_price':price,'sqft':sqft,'days_on_market':p.get('daysOnMarket'),'sold_comp_count':len(matches),'market_value_proxy':None,'verified_arv':None,'rehab_assumption':a.repair,'buyer_purchase_closing_estimate':None,'buyer_resale_cost_estimate':None,'buyer_max_price_proxy':None,'max_seller_offer_for_target_fee':None,'net_assignment_at_asking_proxy':None,'net_margin_at_asking_pct':None,'required_seller_discount_pct':None,'downside_net':None,'upside_net':None,'downside_max_seller_offer':None,'comp_quality':quality,'excluded_grouped_sales':excluded,'flags':'; '.join(flags),'status':'insufficient sold comps' if proxy is None else 'provisional only; verify renovated comps and repairs'}
-        if proxy is not None:
-            def ceiling(value,repair): return max(0,(value*(1-a.resale_rate-a.investor_margin)-repair-a.holding)/(1+a.buy_rate))
-            base=ceiling(proxy,a.repair); low=ceiling(proxy*.9,a.repair+25000); high=ceiling(proxy*1.1,max(0,a.repair-15000))
-            net=base-price-a.own_cost; mao=max(0,base-a.own_cost-a.target_fee)
-            row.update(market_value_proxy=round(proxy),buyer_purchase_closing_estimate=round(base*a.buy_rate),buyer_resale_cost_estimate=round(proxy*a.resale_rate),buyer_max_price_proxy=round(base),max_seller_offer_for_target_fee=round(mao),net_assignment_at_asking_proxy=round(net),net_margin_at_asking_pct=round(100*net/price,2),required_seller_discount_pct=round(100*max(0,price-mao)/price,2),downside_net=round(low-price-a.own_cost),upside_net=round(high-price-a.own_cost),downside_max_seller_offer=round(max(0,low-a.own_cost-a.target_fee)))
-            risky=any(f.startswith(('extreme','listing text:')) for f in flags)
-            row['status']='verify listing anomaly' if risky else ('limited evidence' if quality=='limited' else ('positive downside screen' if row['downside_net']>=a.target_fee else 'negotiation or further verification needed'))
-        rows.append(row)
-        for d,age,pps,s in matches: evidence.append({'subject':row['address'],'comp_address':s.get('formattedAddress'),'sale_price':s.get('lastSalePrice'),'sale_date':s.get('lastSaleDate'),'sqft':s.get('squareFootage'),'distance_miles':round(d,2),'condition':'unverified','source':'RentCast property records','source_id':s.get('id')})
-    rank_rows(rows, a.target_fee, a.own_cost)
-    return rows,evidence
 
-def rank_rows(rows, target, own_cost):
-    for r in rows:
-        net=r['net_assignment_at_asking_proxy']
-        flags=r.get('flags') or ''
-        risk=any(x in flags for x in ('extreme asking price','listing text:'))
-        buyer=r['buyer_max_price_proxy']
-        feasible=buyer is not None and buyer>own_cost+target
-        discount=r['required_seller_discount_pct']
-        r['gross_assignment_spread_at_asking']=None if buyer is None else round(buyer-r['asking_price'])
-        r['wholesaler_expenses']=own_cost
-        r['target_net_income']=target
-        r['required_seller_discount_dollars']=None if not feasible else round(max(0,r['asking_price']-r['max_seller_offer_for_target_fee']))
-        if net is None:
-            category='Insufficient evidence'
-        elif risk and (net>0 or feasible):
-            category='Verification required'
-        elif net>=target:
-            category='Meets target provisionally'
-        elif net>0:
-            category='Positive but below target'
-        elif feasible and discount<=30:
-            category='Negotiation candidate'
+@dataclass(frozen=True)
+class Sale:
+    source_id: str
+    address: str
+    coordinates: tuple[float, float]
+    property_type: str
+    sqft: float
+    bedrooms: float | None
+    bathrooms: float | None
+    units: float | None
+    day: date
+    reported_date: str
+    age: int
+    price: float
+    price_per_sqft: float
+
+
+def record_text(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def address_key(address):
+    return " ".join(address.casefold().split())
+
+
+def record_id(value):
+    if type(value) is int:
+        return str(value)
+    return record_text(value)
+
+
+def nonnegative_number(value):
+    number = finite_number(value)
+    return number if number is not None and number >= 0 else None
+
+
+def coordinates(record):
+    lat, lon = map(finite_number, (record.get("latitude"), record.get("longitude")))
+    if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
+        return lat, lon
+    return None
+
+
+def distance_miles(subject, comparable):
+    lat1, lon1 = map(math.radians, subject)
+    lat2, lon2 = map(math.radians, comparable)
+    haversine = math.sin((lat2 - lat1) / 2)**2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2)**2
+    return 3958.8 * 2 * math.asin(math.sqrt(min(1, max(0, haversine))))
+
+
+def prepare_sales(records, today):
+    sales = []
+    groups = defaultdict(set)
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        source_id = record_id(record.get("id"))
+        address = record_text(record.get("formattedAddress"))
+        price = finite_number(record.get("lastSalePrice"))
+        reported_date = record_text(record.get("lastSaleDate"))
+        try:
+            day = date.fromisoformat(reported_date[:10])
+        except ValueError:
+            continue
+        age = (today - day).days
+        if price is None or price <= 0 or not 0 <= age <= MAX_SALE_AGE_DAYS:
+            continue
+        if address:
+            groups[(price, day)].add(address_key(address))
+        sqft = finite_number(record.get("squareFootage"))
+        location = coordinates(record)
+        property_type = record_text(record.get("propertyType")).casefold()
+        if not (source_id or address) or not sqft or sqft < 0 or location is None or not property_type:
+            continue
+        price_per_sqft = price / sqft
+        if not math.isfinite(price_per_sqft) or price_per_sqft <= 0:
+            continue
+        sales.append(Sale(
+            source_id, address, location, property_type, sqft,
+            nonnegative_number(record.get("bedrooms")), nonnegative_number(record.get("bathrooms")),
+            nonnegative_number(record.get("unitCount")), day, reported_date, age, price, price_per_sqft,
+        ))
+    suspected_group_sales = {key for key, addresses in groups.items() if len(addresses) >= 3}
+    return sales, suspected_group_sales
+
+
+def select_comparables(sales, grouped_sales, listing, subject, sqft, address):
+    if subject["coordinates"] is None or not subject["property_type"]:
+        return [], 0, 0
+    source_id = record_id(listing.get("id")).casefold()
+    subject_address = address_key(address)
+    units = nonnegative_number(listing.get("unitCount"))
+    candidates = []
+    for sale in sales:
+        if ((sale.source_id and sale.source_id.casefold() == source_id)
+                or address_key(sale.address) == subject_address
+                or sale.property_type != subject["property_type"]
+                or not 0.75 <= sale.sqft / sqft <= 1.25
+                or (units is not None and sale.units is not None and units != sale.units)):
+            continue
+        if any(
+            subject[field] is not None and getattr(sale, field) is not None
+            and abs(subject[field] - getattr(sale, field)) > 1
+            for field in ("bedrooms", "bathrooms")
+        ):
+            continue
+        distance = distance_miles(subject["coordinates"], sale.coordinates)
+        implied_value = sale.price_per_sqft * sqft
+        if distance <= MAX_DISTANCE_MILES and math.isfinite(implied_value) and implied_value > 0:
+            candidates.append((distance, sale))
+
+    candidates.sort(key=lambda item: (
+        item[0], item[1].age, address_key(item[1].address), item[1].source_id, item[1].price,
+    ))
+    seen_ids, seen_addresses = set(), set()
+    unique = []
+    excluded_grouped = 0
+    for distance, sale in candidates:
+        sale_id = sale.source_id.casefold()
+        sale_address = address_key(sale.address)
+        if (sale_id and sale_id in seen_ids) or (sale_address and sale_address in seen_addresses):
+            continue
+        if sale_id:
+            seen_ids.add(sale_id)
+        if sale_address:
+            seen_addresses.add(sale_address)
+        if (sale.price, sale.day) in grouped_sales:
+            excluded_grouped += 1
+            continue
+        unique.append((distance, sale))
+
+    # Prefer the closest viable neighborhood, widening when outlier removal leaves too few sales.
+    for radius in NEIGHBORHOOD_RADII:
+        neighborhood = [(distance, sale) for distance, sale in unique if distance <= radius][:MAX_COMPARABLES]
+        matches = neighborhood
+        if len(neighborhood) >= MIN_COMPARABLES:
+            center = positive_median([sale.price_per_sqft for _, sale in neighborhood])
+            matches = [(distance, sale) for distance, sale in neighborhood if 0.55 <= sale.price_per_sqft / center <= 1.45]
+            if len(matches) >= MIN_COMPARABLES:
+                break
+    return matches, excluded_grouped, len(neighborhood) - len(matches)
+
+
+def apply_underwriting(row, assumptions):
+    price = row["asking_price"]
+    row.update(
+        rehab_assumption=assumptions.repair,
+        rehab_estimate_basis="underwriting_assumption",
+        rehab_scenarios={
+            "conservative": assumptions.repair + 25_000,
+            "central": assumptions.repair,
+            "optimistic": max(0, assumptions.repair - 15_000),
+        },
+        wholesaler_expenses=assumptions.own_cost,
+        target_net_income=assumptions.target_fee,
+    )
+    outputs = (
+        "buyer_purchase_closing_estimate", "buyer_resale_cost_estimate", "buyer_max_price_proxy",
+        "max_seller_offer_for_target_fee", "net_assignment_at_asking_proxy", "net_margin_at_asking_pct",
+        "required_seller_discount_pct", "downside_net", "upside_net", "downside_max_seller_offer",
+        "downside_required_seller_discount_pct", "gross_assignment_spread_at_asking",
+        "required_seller_discount_dollars",
+    )
+    row.update(dict.fromkeys(outputs))
+    if row["market_value_proxy"] is None:
+        return
+
+    def ceiling(value, repair):
+        available = value * (1 - assumptions.resale_rate - assumptions.investor_margin)
+        return max(0, (available - repair - assumptions.holding) / (1 + assumptions.buy_rate))
+
+    def seller_offer(buyer_ceiling):
+        return max(0, buyer_ceiling - assumptions.own_cost - assumptions.target_fee)
+
+    def required_discount(offer):
+        return round(100 * (max(0, price - offer) / price), 2)
+
+    conservative = ceiling(row["market_value_low"], row["rehab_scenarios"]["conservative"])
+    central = ceiling(row["market_value_proxy"], row["rehab_scenarios"]["central"])
+    optimistic = ceiling(row["market_value_high"], row["rehab_scenarios"]["optimistic"])
+    spread = central - price
+    net = spread - assumptions.own_cost
+    mao = seller_offer(central)
+    downside_mao = seller_offer(conservative)
+    margin = (net / price) * 100
+    row.update(
+        buyer_purchase_closing_estimate=round(central * assumptions.buy_rate),
+        buyer_resale_cost_estimate=round(row["market_value_proxy"] * assumptions.resale_rate),
+        buyer_max_price_proxy=round(central),
+        max_seller_offer_for_target_fee=round(mao),
+        net_assignment_at_asking_proxy=round(net),
+        net_margin_at_asking_pct=round(margin, 2) if math.isfinite(margin) else None,
+        required_seller_discount_pct=required_discount(mao),
+        downside_net=round(conservative - price - assumptions.own_cost),
+        upside_net=round(optimistic - price - assumptions.own_cost),
+        downside_max_seller_offer=round(downside_mao),
+        downside_required_seller_discount_pct=required_discount(downside_mao),
+        gross_assignment_spread_at_asking=round(spread),
+        required_seller_discount_dollars=round(max(0, price - mao)) if mao > 0 else None,
+    )
+
+
+def rank_rows(rows, target):
+    for row in rows:
+        downside = row["downside_net"]
+        anomalies = row["listing_anomalies"]
+        if downside is None:
+            category = "Insufficient evidence"
+            score = None
         else:
-            category='Not viable under assumptions'
-        r['category']=category
-        r['status']=category+'; ARV and repairs unverified'
-        r['listing_search_url']='https://www.google.com/search?'+urlencode({'q':r['address']+' real estate listing'})
-    order={'Meets target provisionally':0,'Positive but below target':1,'Verification required':2,'Negotiation candidate':3,'Not viable under assumptions':4,'Insufficient evidence':5}
-    rows.sort(key=lambda r:(order[r['category']], -(r['net_assignment_at_asking_proxy'] if r['net_assignment_at_asking_proxy'] is not None else -math.inf), -(r['downside_net'] if r['downside_net'] is not None else -math.inf)))
-    return rows
+            discount = row["downside_required_seller_discount_pct"]
+            # Bounded downside, evidence, discount and completeness contributions.
+            # Upside and central fees never contribute to the score.
+            profit = (1 + min(1, max(-1, downside / target))) / 2
+            complete = 1 - len(row["missing_listing_fields"]) / len(MISSING_FIELD_LABELS)
+            score = max(0, 45 * profit + 0.35 * row["comparable_evidence_score"]
+                        + 10 * (1 - discount / 100) + 10 * complete - min(30, 10 * len(anomalies)))
+            if anomalies or row["comparable_evidence_quality"] == "weak":
+                # Put potentially viable flagged deals in a review queue. Keep deals
+                # that miss even the central discount screen with the nonviable rows.
+                category = "Verification required" if row["required_seller_discount_pct"] <= 30 else "Not viable under assumptions"
+            elif downside >= target:
+                category = "Meets target provisionally"
+            elif downside > 0:
+                category = "Positive but below target"
+            elif discount <= 30:
+                category = "Negotiation candidate"
+            else:
+                category = "Not viable under assumptions"
+        row.update(
+            category=category,
+            status=f"{category}; ARV and repairs unverified",
+            risk_adjusted_score=round(score, 1) if score is not None else None,
+        )
+
+    rows.sort(key=lambda row: (
+        CATEGORY_ORDER.index(row["category"]),
+        -(row["risk_adjusted_score"] or 0),
+        -(row["downside_net"] or 0),
+        address_key(row["address"]),
+    ))
+
+
+def analyze(listings, sales, a, *, today=None):
+    sales, grouped_sales = prepare_sales(sales, today or date.today())
+    rows, evidence = [], []
+    for listing in listings:
+        if not isinstance(listing, dict) or listing.get("status") != "Active":
+            continue
+        price = finite_number(listing.get("price"))
+        sqft = finite_number(listing.get("squareFootage"))
+        address = record_text(listing.get("formattedAddress"))
+        if price is None or not 0 < price <= a.max_price or not sqft or sqft < 0 or not address:
+            continue
+
+        subject = {
+            "coordinates": coordinates(listing),
+            "property_type": record_text(listing.get("propertyType")).casefold(),
+            "bedrooms": nonnegative_number(listing.get("bedrooms")),
+            "bathrooms": nonnegative_number(listing.get("bathrooms")),
+            "days_on_market": nonnegative_number(listing.get("daysOnMarket")),
+            "remarks": " ".join(filter(None, (record_text(listing.get(field)) for field in (
+                "description", "listingDescription", "remarks",
+            )))).casefold(),
+        }
+        matches, excluded_grouped, excluded_outliers = select_comparables(
+            sales, grouped_sales, listing, subject, sqft, address,
+        )
+        valuation = evaluate_matches([
+            (distance, sale.age, sale.price_per_sqft, {"squareFootage": sale.sqft})
+            for distance, sale in matches
+        ], sqft)
+        market_value = valuation["base"]
+        anomalies = [f"listing text: {term}" for term in LISTING_RISK_TERMS if term in subject["remarks"]]
+        if price < 20_000 or (market_value is not None and price < 0.25 * market_value):
+            anomalies.insert(0, "extreme asking price; verify auction/title/listing")
+        missing = [label for key, label in MISSING_FIELD_LABELS.items() if subject[key] is None or subject[key] == ""]
+        flags = anomalies + [f"{label} unavailable" for label in missing]
+        if excluded_grouped:
+            flags.append("possible grouped sales excluded")
+        if excluded_outliers:
+            flags.append("price-per-square-foot outliers excluded")
+        if valuation["quality"] in {"weak", "moderate"}:
+            flags.append("limited comparable evidence")
+
+        row = {
+            "address": address,
+            "asking_price": price,
+            "sqft": sqft,
+            "days_on_market": subject["days_on_market"],
+            "sold_comp_count": len(matches),
+            "valuation_engine_version": VALUATION_ENGINE_VERSION,
+            "market_value_low": valuation["low"],
+            "market_value_base": market_value,
+            "market_value_high": valuation["high"],
+            "market_value_proxy": market_value,
+            "verified_arv": None,
+            "arv_verification_status": "unverified_no_renovation_evidence",
+            "property_condition": "unknown",
+            "comparable_evidence_score": valuation["score"],
+            "comparable_evidence_quality": valuation["quality"],
+            "evidence_score_components": valuation["components"],
+            "comp_quality": {"strong": "stronger", "moderate": "limited", "weak": "limited",
+                             "insufficient": "insufficient"}[valuation["quality"]],
+            "excluded_grouped_sales": excluded_grouped,
+            "excluded_outlier_sales": excluded_outliers,
+            "listing_anomalies": anomalies,
+            "missing_listing_fields": missing,
+            "flags": "; ".join(flags),
+            "listing_search_url": "https://www.google.com/search?" + urlencode({"q": address + " real estate listing"}),
+        }
+        apply_underwriting(row, a)
+        rows.append(row)
+
+        weights = valuation["weights"] or [None] * len(matches)
+        for (distance, sale), weight in zip(matches, weights, strict=True):
+            evidence.append({
+                "subject": address, "comp_address": sale.address or None, "sale_price": sale.price,
+                "sale_date": sale.reported_date, "sqft": sale.sqft, "distance_miles": round(distance, 2),
+                "condition": "unverified", "source": "RentCast property records", "source_id": sale.source_id or None,
+                "valuation_weight": weight,
+            })
+
+    rank_rows(rows, a.target_fee)
+    return rows, evidence
