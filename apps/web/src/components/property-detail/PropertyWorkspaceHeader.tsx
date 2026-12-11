@@ -1,9 +1,10 @@
 import type { Property } from "../../types/property";
+import { workflowStageLabels } from "../../types/property";
 
 type PropertyWorkspaceHeaderProps = { property: Property };
 
 export default function PropertyWorkspaceHeader({ property }: PropertyWorkspaceHeaderProps) {
-  const stage = (property.workflow_stage ?? "NEW_LEAD").replaceAll("_", " ");
+  const stage = workflowStageLabels[property.workflow_stage ?? "NEW_LEAD"];
   return (
     <header className="workspace-header">
       <div>

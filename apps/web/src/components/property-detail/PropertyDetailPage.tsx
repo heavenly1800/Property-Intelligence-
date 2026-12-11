@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { useProperty } from "../../context/useProperty";
 import { useWorkflow } from "../../features/workflow/useWorkflow";
@@ -14,6 +15,7 @@ import AcquisitionCrmSection from "./AcquisitionCrmSection";
 import SentOfferRecorder from "./SentOfferRecorder";
 import PropertyNotifications from "./PropertyNotifications";
 import CommunicationsSection from "./CommunicationsSection";
+import { savedAnalysisPath } from "../../pages/wholesaleAnalysisModel";
 import "./PropertyDetailPage.css";
 
 type Tab = "Overview" | "Acquisition" | "Research" | "Buyers" | "Offers" | "Financing" | "Timeline" | "Notes" | "Documents" | "AI";
@@ -21,7 +23,8 @@ const tabs: Tab[] = ["Overview", "Acquisition", "Research", "Buyers", "Offers", 
 
 export default function PropertyDetailPage() {
   const { property, loading, refresh } = useProperty();
-  const [tab, setTab] = useState<Tab>("Overview");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => params.get("tab") === "Acquisition" ? "Acquisition" : "Overview");
   const { workflow, decision, research, researchError, buyers, buyerResult, buyerStatus, buyerError, isExecuting, isResearching, isFindingBuyers, executeNextAction, runResearch, findBuyers, refreshWorkflowActivity } = useWorkflow({ property, refreshProperty: refresh });
 
   if (loading) return <div className="workspace-loading">Loading property workspace…</div>;
@@ -41,6 +44,8 @@ export default function PropertyDetailPage() {
   return (
     <main className="acquisition-workspace">
       <PropertyWorkspaceHeader property={currentProperty} />
+      {currentProperty.listing_source === "RentCast wholesale scanner" &&
+        <p><Link to={savedAnalysisPath(currentProperty.property_id)}>Open saved wholesale analysis</Link></p>}
       <div className="workspace-grid">
         <div className="workspace-primary">
           {workflow && decision && <DecisionPanel decision={decision} workflow={workflow} loading={isExecuting} onAction={() => workflow.nextAction === "offer" ? setTab("Offers") : void executeNextAction()} />}

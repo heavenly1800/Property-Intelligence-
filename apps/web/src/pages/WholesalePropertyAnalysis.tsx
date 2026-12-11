@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { SetStateAction } from "react";
+import type { ReactNode, SetStateAction } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { RehabilitationControls, UnderwritingControls } from "./WholesaleUnderwritingControls";
-import { initialDraft, percent, restoreMarketValues, scannerPath, scenarioNames, usd } from "./wholesaleAnalysisModel";
+import { initialDraft, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd } from "./wholesaleAnalysisModel";
 import type { Comp, Deal, ScanResult, ScannerAssumptions, ScenarioName, UnderwritingDraft, UnderwritingOutcome, UnderwritingResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 import "../components/property-detail/PropertyDetailPage.css";
 import "./WholesalePropertyAnalysis.css";
@@ -92,9 +92,13 @@ function Comparables({ comps, excluded }: { comps: Comp[]; excluded: Comp[] }) {
   </table></div>;
 }
 
-export default function WholesalePropertyAnalysis({ row, market, assumptions, comps, notes, updateNotes }: {
-  row: Deal; market: ScanResult; assumptions: ScannerAssumptions; comps: Comp[];
+export default function WholesalePropertyAnalysis({ row, market, assumptions, comps, notes, updateNotes, actions, crmPanel,
+  stored, editable = true }: {
+  row: Deal; market: Pick<ScanResult, "city" | "state" | "screened_at" | "valuation_engine_version">;
+  assumptions: ScannerAssumptions; comps: Comp[];
   notes?: WorkspaceNotes; updateNotes: (update: (current: WorkspaceNotes) => WorkspaceNotes) => void;
+  actions?: ReactNode; crmPanel?: ReactNode; editable?: boolean;
+  stored?: { assumptions: UnderwritingDraft; results: UnderwritingResult };
 }) {
   const initial = useMemo(() => initialDraft(row, assumptions), [row, assumptions]);
   const draft = notes?.draft ?? initial;
@@ -107,6 +111,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
     draft: typeof draft; result: UnderwritingResult | null; error: string;
   } | null>(null);
   const [itemizedScenario, setItemizedScenario] = useState<ScenarioName>("central");
+  const storedResults = stored?.assumptions === draft ? stored.results : null;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -114,6 +119,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   }, []);
 
   useEffect(() => {
+    if (!editable || storedResults) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => {
       void api.post<UnderwritingResult>("/wholesale-scanner/underwrite", draft, controller.signal).then(
@@ -126,13 +132,15 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       );
     }, 300);
     return () => { clearTimeout(timeout); controller.abort(); };
-  }, [draft]);
+  }, [draft, editable, storedResults]);
 
-  const pending = calculated?.draft !== draft;
-  const result = calculated?.result ?? null;
+  const pending = editable && !storedResults && calculated?.draft !== draft;
+  const result = storedResults ?? calculated?.result ?? null;
   const central = result?.scenarios.central;
   const conservative = result?.scenarios.conservative;
   const marketName = [market.city, market.state].filter(Boolean).join(", ");
+  const listingSource = safeListingLink(row.listing_source_url);
+  const listingLink = listingSource ?? safeListingLink(row.listing_search_url);
   const facts = [
     ["Property type", row.property_type], ["Square footage", row.sqft?.toLocaleString()],
     ["Bedrooms", row.bedrooms], ["Bathrooms", row.bathrooms], ["Year built", row.year_built],
@@ -140,7 +148,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   ];
   const missing = [...new Set([...(row.missing_listing_fields ?? []),
     ...facts.filter(([, value]) => value == null).map(([label]) => String(label).toLowerCase()),
-    ...(row.listing_source_url ? [] : ["direct source URL"]),
+    ...(listingSource ? [] : ["direct source URL"]),
   ])];
   const quickFacts = [
     ["Projected net wholesale income", usd(central?.net_wholesale_income)],
@@ -159,6 +167,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
         <span>{row.comparable_evidence_score == null ? row.comp_quality : `${row.comparable_evidence_score}/100 evidence · ${row.comparable_evidence_quality ?? row.comp_quality}`}</span>
         <span>ARV and repair condition unverified</span>
       </div></div>
+      {actions && <div className="wholesale-workspace-actions">{actions}</div>}
     </header>
 
     <section className="command-card decision-panel" aria-labelledby="wholesale-summary" aria-busy={pending}>
@@ -173,14 +182,16 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       {row.flags && <p className="wholesale-warning">{row.flags.replaceAll("; ", " · ")}</p>}
       {Array.from(new Set([...(central?.warnings ?? []), ...(conservative?.warnings ?? [])])).map(warning =>
         <p className="wholesale-warning" key={warning}>{warning}</p>)}
-      <p role="status">{pending ? "Calculating assumptions…" : calculated?.error ? "Calculation needs attention." : "Assumptions calculated."}</p>
-      {!pending && calculated?.error && <p role="alert">{calculated.error} Check rates, durations, and repair ranges.</p>}
+      <p role="status">{pending ? "Calculating assumptions…" : !storedResults && calculated?.error ? "Calculation needs attention." : "Assumptions calculated."}</p>
+      {!pending && !storedResults && calculated?.error && <p role="alert">{calculated.error} Check rates, durations, and repair ranges.</p>}
     </section>
 
     <div className="workspace-grid">
       <div className="workspace-primary">
-        <UnderwritingControls draft={draft} setDraft={setDraft} restore={() => setDraft(current => restoreMarketValues(current, row))} />
-        <RehabilitationControls row={row} market={market} draft={draft} setDraft={setDraft} result={result} />
+        <fieldset className="wholesale-controls-frame" disabled={!editable}>
+          <UnderwritingControls draft={draft} setDraft={setDraft} restore={() => setDraft(current => restoreMarketValues(current, row))} />
+          <RehabilitationControls row={row} market={market} draft={draft} setDraft={setDraft} result={result} />
+        </fieldset>
         <section className="command-card" aria-labelledby="wholesale-finances" aria-busy={pending}>
           <h2 id="wholesale-finances">Financial scenarios</h2>
           {result ? <>
@@ -225,6 +236,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           </details>}
           <Comparables comps={comps} excluded={row.excluded_comparables ?? []} />
         </section>
+        {crmPanel}
       </div>
 
       <aside className="workspace-sidebar">
@@ -232,16 +244,16 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           <h2>Property overview</h2>
           <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "Unknown"}</dd></div>)}</dl>
           {market.screened_at && <p>Screened {new Date(market.screened_at).toLocaleString()}</p>}
-          {row.listing_source_url
-            ? <a href={row.listing_source_url} target="_blank" rel="noreferrer">Open listing source</a>
-            : <a href={row.listing_search_url} target="_blank" rel="noreferrer">Look up listing</a>}
+          {listingLink && <a href={listingLink} target="_blank" rel="noreferrer">
+            {listingSource ? "Open listing source" : "Look up listing"}
+          </a>}
           {missing.length > 0 && <p>Missing information · {missing.join(", ")}</p>}
         </section>
         <section className="command-card">
           <h2>Verification checklist</h2>
           <p>Check each item after you confirm it. Your selections are kept with this market search.</p>
           <ul className="wholesale-checklist">{checklist.map(item => <li key={item}><label>
-            <input type="checkbox" checked={checked.includes(item)} onChange={event => {
+            <input type="checkbox" checked={checked.includes(item)} disabled={!editable} onChange={event => {
               const confirm = event.target.checked;
               updateNotes(current => ({ ...current, checked: confirm
                 ? [...(current.checked ?? []), item] : (current.checked ?? []).filter(value => value !== item) }));

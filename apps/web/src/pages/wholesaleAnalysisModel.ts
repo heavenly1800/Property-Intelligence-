@@ -31,6 +31,7 @@ export type Deal = {
   buyer_resale_cost_estimate: number | null;
   max_seller_offer_for_target_fee: number | null;
   required_seller_discount_dollars: number | null;
+  required_seller_discount_pct?: number | null;
   net_margin_at_asking_pct: number | null;
   comp_quality: string;
   comparable_evidence_quality?: string;
@@ -41,6 +42,7 @@ export type Deal = {
   rehab_scenarios?: { conservative: number; central: number; optimistic: number };
   sold_comp_count: number;
   flags: string;
+  listing_anomalies?: string[];
   listing_search_url: string;
 };
 
@@ -67,6 +69,7 @@ export type ScannerAssumptions = {
 export type ScanResult = {
   rows: Deal[]; comparables: Comp[]; budget: Budget; screened: number; listing_count: number; sold_count: number;
   valuation_engine_version?: string; screened_at?: string; city?: string; state?: string;
+  cache_freshness?: Record<string, string | null>;
   underwriting_inputs?: ScannerAssumptions;
 };
 
@@ -82,9 +85,33 @@ export function scanAssumptions(inputs: ScannerAssumptions): ScannerAssumptions 
 
 export const scannerPath = "/wholesale-scanner";
 export const analysisPattern = scannerPath + "/property/:propertyId";
+export const savedAnalysisPattern = scannerPath + "/saved/:crmId";
 
 export function analysisPath(propertyId: string) {
   return scannerPath + "/property/" + encodeURIComponent(propertyId);
+}
+
+export function savedAnalysisPath(propertyId: string) {
+  return scannerPath + "/saved/" + encodeURIComponent(propertyId);
+}
+
+export function crmPropertyPath(propertyId: string) {
+  return "/properties/" + encodeURIComponent(propertyId) + "?tab=Acquisition";
+}
+
+export function canManageAcquisition(role: string | null) {
+  return role === "owner" || role === "admin" || role === "acquisitions_manager";
+}
+
+export function safeListingLink(value?: string | null) {
+  if (!value) return null;
+  try {
+    const link = new URL(value);
+    return (link.protocol === "http:" || link.protocol === "https:") && !link.username && !link.password
+      ? link.href : null;
+  } catch {
+    return null;
+  }
 }
 
 export function selectedDeal(result: ScanResult | null, propertyId: string) {
@@ -161,6 +188,20 @@ export type UnderwritingDraft = {
 };
 
 export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[] };
+
+export type SaveOutcome = { property_id: string; created: boolean; has_analysis: boolean };
+
+export type SavedOpportunity = {
+  property_id: string;
+  version: number;
+  imported_at: string;
+  updated_at: string;
+  checklist: string[];
+  original_listing: { source: string; provider_property_id: string | null; listing_last_seen_at: string | null };
+  market_snapshot: Omit<ScanResult, "rows" | "budget" | "screened" | "listing_count" | "sold_count"> & { row: Deal };
+  original_underwriting: { assumptions: UnderwritingDraft; results: UnderwritingResult };
+  current_underwriting: { assumptions: UnderwritingDraft; results: UnderwritingResult };
+};
 
 export type UnderwritingOutcome = {
   resale_value: number | null;

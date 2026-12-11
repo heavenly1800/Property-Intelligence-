@@ -1,7 +1,8 @@
-from typing import Literal
+from typing import Literal, get_args
 from pydantic import BaseModel, Field
+from app.models.property import WorkflowStage
 
-WorkflowStage=Literal["NEW_LEAD","RESEARCH","READY_TO_OFFER","OFFER_SENT","NEGOTIATING","UNDER_CONTRACT","MARKETING","SOLD","ARCHIVED"]
+WORKFLOW_STAGES = get_args(WorkflowStage)
 DeadlineType=Literal["next_seller_follow_up","offer_expiration","inspection","due_diligence","earnest_money","closing","buyer_marketing","assignment","custom"]
 
 class ContactInput(BaseModel):

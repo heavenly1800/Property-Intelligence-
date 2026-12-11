@@ -7,6 +7,10 @@ url=os.getenv("SUPABASE_URL");service_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 if not url or not service_key or not anon_key:raise RuntimeError("SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY are required.")
 service_supabase=create_client(url,service_key)
 _request_client:ContextVar[object|None]=ContextVar("request_supabase",default=None)
+def request_supabase():
+ client = _request_client.get()
+ if client is None:raise RuntimeError("Authenticated database context is required.")
+ return client
 class ScopedSupabase:
  def __getattr__(self,name):return getattr(_request_client.get() or service_supabase,name)
 supabase=ScopedSupabase()

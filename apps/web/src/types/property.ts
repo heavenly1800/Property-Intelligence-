@@ -1,15 +1,22 @@
 import type { BackendWorkflow } from "../services/workflowService";
 
-export type WorkflowStage =
-  | "NEW_LEAD"
-  | "RESEARCH"
-  | "READY_TO_OFFER"
-  | "OFFER_SENT"
-  | "NEGOTIATING"
-  | "UNDER_CONTRACT"
-  | "MARKETING"
-  | "SOLD"
-  | "ARCHIVED";
+export const workflowStageLabels = {
+  NEW_LEAD: "Saved opportunity",
+  RESEARCH: "Research required",
+  QUALIFIED: "Qualified lead",
+  CONTACT_PENDING: "Contact pending",
+  CONTACTED: "Contacted",
+  NEGOTIATING: "Negotiating",
+  READY_TO_OFFER: "Offer prepared",
+  OFFER_SENT: "Offer submitted",
+  UNDER_CONTRACT: "Under contract",
+  MARKETING: "Buyer placement",
+  SOLD: "Closed",
+  REJECTED: "Rejected",
+  ARCHIVED: "Archived",
+} as const;
+export type WorkflowStage = keyof typeof workflowStageLabels;
+export const workflowStages = Object.keys(workflowStageLabels) as WorkflowStage[];
 
 export type Property = {
   property_id: string;

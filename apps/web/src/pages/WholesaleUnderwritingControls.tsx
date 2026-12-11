@@ -136,7 +136,7 @@ const emptyAllowance: RepairAllowance = {
 };
 
 export function RehabilitationControls({ row, market, draft, setDraft, result }: {
-  row: Deal; market: ScanResult; draft: UnderwritingDraft; setDraft: DraftSetter; result: UnderwritingResult | null;
+  row: Deal; market: Pick<ScanResult, "city" | "state">; draft: UnderwritingDraft; setDraft: DraftSetter; result: UnderwritingResult | null;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogItem, setCatalogItem] = useState("");
