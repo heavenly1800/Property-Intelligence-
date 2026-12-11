@@ -4,7 +4,7 @@ import json
 import logging
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
@@ -102,3 +102,20 @@ class DeploymentHardeningTest(unittest.TestCase):
    response=client.get("/health/ready")
   self.assertEqual(response.status_code,503)
   self.assertNotIn("database secret detail",response.text)
+
+ def test_cloud_readiness_requires_wholesale_schema(self):
+  from app.main import app
+  client=TestClient(app)
+  database=Mock()
+  query=database.table.return_value
+  query.select.return_value.limit.return_value.execute.side_effect=[[], RuntimeError("private error"), [], []]
+  with patch.dict("os.environ", {"PI_CLOUD_WHOLESALE_SCANNER": "1"}), patch("app.main.service_supabase", database):
+   missing=client.get("/health/ready")
+   healthy=client.get("/health/ready")
+  self.assertEqual(missing.status_code,503)
+  self.assertEqual(missing.json()["checks"],{"configuration":True,"supabase":True,"wholesale_crm":False})
+  self.assertNotIn("private error",missing.text)
+  self.assertEqual(healthy.status_code,200)
+  self.assertTrue(healthy.json()["checks"]["wholesale_crm"])
+  self.assertEqual([call.args for call in database.table.call_args_list],
+                   [("organizations",),("wholesale_opportunities",)] * 2)

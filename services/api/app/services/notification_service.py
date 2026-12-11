@@ -22,7 +22,7 @@ class NotificationService:
  @classmethod
  def evaluate(cls,prop,tasks,deadlines,offers,contacts,activities,now=None):
   now=now or datetime.now(timezone.utc);s=get_settings();pid=prop["property_id"];stage=prop.get("workflow_stage") or "NEW_LEAD";out=[]
-  if stage in ("SOLD","ARCHIVED"):return out
+  if stage in ("SOLD","REJECTED","ARCHIVED"):return out
   today=now.date()
   for task in tasks:
    if task.get("status") in ("completed","cancelled") or not (due:=cls.dt(task.get("due_at"))):continue

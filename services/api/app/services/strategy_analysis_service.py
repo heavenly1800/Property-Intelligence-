@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from app.core.settings import get_settings
+from app.services.wholesale_underwriting_service import buyer_ceiling
 
 
 class DealStrategyEngine:
@@ -97,8 +98,9 @@ class DealStrategyEngine:
         if value_low is None or value_high is None:r["missing_inputs"].append("current value or ARV evidence")
         if i["rehab_low"] is None or i["rehab_high"] is None:r["missing_inputs"].append("rehab cost range")
         if not r["missing_inputs"]:
-            ceiling_low=value_low*s.STRATEGY_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE-i["rehab_high"]
-            ceiling_high=value_high*s.STRATEGY_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE-i["rehab_low"]
+            resale_allowance = 1 - s.STRATEGY_WHOLESALE_BUYER_DISCOUNT_PERCENTAGE
+            ceiling_low = buyer_ceiling(value_low, i["rehab_high"], 0, 0, resale_allowance, 0, floor_at_zero=False)
+            ceiling_high = buyer_ceiling(value_high, i["rehab_low"], 0, 0, resale_allowance, 0, floor_at_zero=False)
             mao_low=ceiling_low-s.STRATEGY_WHOLESALE_ASSIGNMENT_FEE_TARGET; mao_high=ceiling_high-s.STRATEGY_WHOLESALE_ASSIGNMENT_FEE_TARGET
             spread_low,spread_high=mao_low-i["acquisition_price"],mao_high-i["acquisition_price"]
             r.update(projected_revenue_low=spread_low,projected_revenue_high=spread_high,projected_profit_low=spread_low,projected_profit_high=spread_high,projected_return_percentage_low=spread_low/i["acquisition_price"] if i["acquisition_price"] else None,projected_return_percentage_high=spread_high/i["acquisition_price"] if i["acquisition_price"] else None)

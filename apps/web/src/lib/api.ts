@@ -58,11 +58,13 @@ export const api = {
 
     post: <T>(
         endpoint: string,
-        body?: unknown
+        body?: unknown,
+        signal?: AbortSignal
     ) =>
         request<T>(endpoint, {
             method: "POST",
             body: JSON.stringify(body),
+            signal,
         }),
 
     put: <T>(

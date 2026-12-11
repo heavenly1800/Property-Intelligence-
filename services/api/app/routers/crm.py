@@ -1,8 +1,9 @@
 from datetime import datetime,timezone,timedelta
 from fastapi import APIRouter,HTTPException
+from app.core.auth import require_permission
 from app.infrastructure.database.crm_repository import CrmRepository
 from app.infrastructure.database.property_repository import PropertyRepository
-from app.schemas.crm import ContactInput,ContactPatch,DeadlineInput,DeadlinePatch,NoteInput,NotePatch,SentOfferInput,SentOfferPatch,StageChange,TaskInput,TaskPatch
+from app.schemas.crm import WORKFLOW_STAGES,ContactInput,ContactPatch,DeadlineInput,DeadlinePatch,NoteInput,NotePatch,SentOfferInput,SentOfferPatch,StageChange,TaskInput,TaskPatch
 from app.services.crm_service import CrmService
 
 router=APIRouter(tags=["Acquisition CRM"])
@@ -50,7 +51,9 @@ async def pin_note(property_id:str,note_id:str): return required(CrmService.pin_
 @router.get("/properties/{property_id}/workflow")
 async def workflow(property_id:str): return required(CrmService.workflow(property_id),"Property was not found.")
 @router.post("/properties/{property_id}/workflow/stage")
-async def change_stage(property_id:str,request:StageChange): return required(CrmService.change_stage(property_id,request.to_stage,request.reason,request.changed_by),"Property was not found.")
+async def change_stage(property_id:str,request:StageChange):
+ actor = require_permission("crm.manage")
+ return required(CrmService.change_stage(property_id,request.to_stage,request.reason,actor.user_id),"Property was not found.")
 @router.get("/properties/{property_id}/workflow/history")
 async def workflow_history(property_id:str): return CrmRepository.history(property_id)
 @router.get("/properties/{property_id}/activity")
@@ -81,7 +84,7 @@ async def crm_dashboard():
  for task in open_tasks:
   try: due_dates.append((task,datetime.fromisoformat(str(task.get("due_at")).replace("Z","+00:00"))))
   except (ValueError,TypeError): pass
- stages={stage:sum(1 for p in properties if (p.get("workflow_stage") or "NEW_LEAD")==stage) for stage in ("NEW_LEAD","RESEARCH","READY_TO_OFFER","OFFER_SENT","NEGOTIATING","UNDER_CONTRACT","MARKETING","SOLD","ARCHIVED")}
+ stages={stage:sum(1 for p in properties if (p.get("workflow_stage") or "NEW_LEAD")==stage) for stage in WORKFLOW_STAGES}
  summaries={}
  for prop in properties:
   pid=prop["property_id"]; property_tasks=sorted((x for x in open_tasks if x["property_id"]==pid and x.get("due_at")),key=lambda x:x["due_at"])

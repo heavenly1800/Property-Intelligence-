@@ -12,11 +12,13 @@ import SignIn from "./pages/SignIn";
 import UpdatePassword from "./pages/UpdatePassword";
 import AcceptInvitation from "./pages/AcceptInvitation";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
+import { WholesaleMarketSession } from "./context/WholesaleMarketSession";
 
 
 export default function App() {
   return (
     <BrowserRouter>
+      <WholesaleMarketSession>
       <Routes><Route path="/sign-in" element={<SignIn/>}/><Route path="/update-password" element={<UpdatePassword/>}/><Route path="/invitations/accept" element={<AcceptInvitation/>}/>
         <Route
           path="/"
@@ -44,8 +46,9 @@ export default function App() {
         />
         <Route path="/share" element={<ProtectedRoute><Share /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
-      <Route path="/wholesale-scanner" element={<ProtectedRoute><WholesaleScanner /></ProtectedRoute>} />
+      <Route path="/wholesale-scanner/*" element={<ProtectedRoute><WholesaleScanner /></ProtectedRoute>} />
       </Routes>
+      </WholesaleMarketSession>
     </BrowserRouter>
   );
 }

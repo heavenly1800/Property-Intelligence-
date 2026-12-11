@@ -1,0 +1,44 @@
+import { createContext, useContext, useState } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useAuth } from "./AuthContext";
+import { scanAssumptions, scannerDefaults } from "../pages/wholesaleAnalysisModel";
+import type { Budget, SaveOutcome, ScannerAssumptions, ScanResult, WorkspaceNotes } from "../pages/wholesaleAnalysisModel";
+import { defaultFilters } from "../pages/wholesaleMarketModel";
+import type { MarketFilters } from "../pages/wholesaleMarketModel";
+
+type MarketSession = {
+  city: string;
+  state: string;
+  inputs: ScannerAssumptions;
+  lastAssumptions: ScannerAssumptions;
+  result: ScanResult | null;
+  budget: Budget | null;
+  filters: MarketFilters;
+  page: number;
+  workspaces: Record<string, WorkspaceNotes>;
+  saved: Record<string, SaveOutcome>;
+  resultsScroll: number | null;
+};
+
+const initial: MarketSession = {
+  city: "Toledo", state: "OH", inputs: scannerDefaults, lastAssumptions: scanAssumptions(scannerDefaults),
+  result: null, budget: null, filters: defaultFilters, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
+};
+
+const Context = createContext<[MarketSession, Dispatch<SetStateAction<MarketSession>>] | null>(null);
+
+function SessionScope({ children }: { children: ReactNode }) {
+  const sessionState = useState(initial);
+  return <Context.Provider value={sessionState}>{children}</Context.Provider>;
+}
+
+export function WholesaleMarketSession({ children }: { children: ReactNode }) {
+  const { session, organizationId } = useAuth();
+  return <SessionScope key={JSON.stringify([session?.user.id, organizationId])}>{children}</SessionScope>;
+}
+
+export function useWholesaleMarket() {
+  const context = useContext(Context);
+  if (!context) throw new Error("Wholesale market session is unavailable.");
+  return context;
+}

@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { matchPath } from "react-router-dom";
+import {
+  analysisPath, analysisPattern, initialDraft, restoreMarketValues, scanAssumptions, scannerDefaults,
+  selectedComparables, selectedDeal,
+} from "../src/pages/wholesaleAnalysisModel.ts";
+
+const first = {
+  property_id: "listing-a", address: "10 Shared St", asking_price: 120_000,
+  market_value_proxy: 200_000, market_value_low: 180_000, market_value_high: 220_000,
+};
+const second = { ...first, property_id: "listing-b" };
+const result = {
+  rows: [first, second], comparables: [
+    { subject: first.address, subject_property_id: "listing-a", comp_address: "First comp" },
+    { subject: second.address, subject_property_id: "listing-b", comp_address: "Second comp" },
+    { subject: first.address, comp_address: "Legacy ambiguous comp" },
+  ],
+};
+
+test("property route resolves a stable identity and keeps snapshots separate from address labels", () => {
+  const match = matchPath(analysisPattern, analysisPath(second.property_id));
+  assert.equal(match.params.propertyId, second.property_id);
+  const listing = selectedDeal(result, match.params.propertyId);
+  assert.equal(listing, second);
+  assert.deepEqual(selectedComparables(result, listing).map(comp => comp.comp_address), ["Second comp"]);
+  assert.equal(selectedDeal(null, second.property_id), undefined);
+  assert.equal(selectedDeal(result, "another-market"), undefined);
+  assert.ok(analysisPath("private label").endsWith("/private%20label"));
+  assert.ok(!analysisPath(second.property_id).includes("Shared"));
+});
+
+test("legacy comparables can match a unique address and ambiguous addresses are never reused", () => {
+  const legacyComp = result.comparables[2];
+  assert.deepEqual(selectedComparables({ rows: [first], comparables: [legacyComp] }, first), [legacyComp]);
+  assert.deepEqual(selectedComparables({ rows: result.rows, comparables: [legacyComp] }, first), []);
+});
+
+test("analysis initializes from the scan's captured assumptions and restoring valuation preserves seller edits", () => {
+  const scanned = scanAssumptions({ ...scannerDefaults, repair: 22_000, buy_rate: 3.5, own_cost: 2_000 });
+  const draft = initialDraft(first, scanned);
+  assert.equal(draft.rehab_allowance, 22_000);
+  assert.equal(draft.terms.buy_rate, .035);
+  assert.equal(draft.terms.own_cost, 2_000);
+  assert.equal(draft.scenarios.conservative.resale_value, 180_000);
+  draft.scenarios.central = { resale_value: 230_000, valuation_basis: "manual_assumption", seller_price: 108_000,
+    repair_override: 0, holding_months: 4 };
+  const restored = restoreMarketValues(draft, first);
+  assert.deepEqual(restored.scenarios.central, { resale_value: 200_000, valuation_basis: "market_value_proxy", seller_price: 108_000,
+    repair_override: 0, holding_months: 4 });
+  assert.equal(draft.scenarios.central.resale_value, 230_000);
+  assert.equal(initialDraft({ ...first, market_value_proxy: null }, scanned).scenarios.central.resale_value, null);
+});

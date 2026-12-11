@@ -1,0 +1,291 @@
+export type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean };
+
+export type Deal = {
+  property_id?: string;
+  address: string;
+  property_type?: string | null;
+  city?: string | null;
+  state?: string | null;
+  county?: string | null;
+  zip_code?: string | null;
+  bedrooms?: number | null;
+  bathrooms?: number | null;
+  year_built?: number | null;
+  sqft?: number;
+  days_on_market?: number | null;
+  listing_source_url?: string | null;
+  listing_last_seen_at?: string | null;
+  missing_listing_fields?: string[];
+  excluded_comparables?: Comp[];
+  category: string;
+  asking_price: number;
+  market_value_proxy: number | null;
+  market_value_low?: number | null;
+  market_value_high?: number | null;
+  net_assignment_at_asking_proxy: number | null;
+  downside_net: number | null;
+  downside_max_seller_offer?: number | null;
+  downside_required_seller_discount_pct?: number | null;
+  upside_net: number | null;
+  buyer_purchase_closing_estimate: number | null;
+  buyer_resale_cost_estimate: number | null;
+  max_seller_offer_for_target_fee: number | null;
+  required_seller_discount_dollars: number | null;
+  required_seller_discount_pct?: number | null;
+  net_margin_at_asking_pct: number | null;
+  comp_quality: string;
+  comparable_evidence_quality?: string;
+  comparable_evidence_score?: number;
+  evidence_score_components?: Record<string, number>;
+  arv_verification_status?: string;
+  rehab_estimate_basis?: string;
+  rehab_scenarios?: { conservative: number; central: number; optimistic: number };
+  sold_comp_count: number;
+  flags: string;
+  listing_anomalies?: string[];
+  listing_search_url: string;
+};
+
+export type Comp = {
+  subject: string;
+  subject_property_id?: string;
+  comp_address: string | null;
+  sale_price: number;
+  sale_date: string;
+  sqft: number;
+  distance_miles: number;
+  price_per_sqft?: number;
+  valuation_weight?: number | null;
+  condition?: string;
+  reason?: string;
+  source_id?: string | null;
+};
+
+export type ScannerAssumptions = {
+  max_price: number; repair: number; holding: number; buy_rate: number;
+  resale_rate: number; investor_margin: number; own_cost: number; target_fee: number;
+};
+
+export type ScanResult = {
+  rows: Deal[]; comparables: Comp[]; budget: Budget; screened: number; listing_count: number; sold_count: number;
+  valuation_engine_version?: string; screened_at?: string; city?: string; state?: string;
+  cache_freshness?: Record<string, string | null>;
+  underwriting_inputs?: ScannerAssumptions;
+};
+
+export const scannerDefaults: ScannerAssumptions = {
+  max_price: 200000, repair: 35000, holding: 12000, buy_rate: 2, resale_rate: 7,
+  investor_margin: 15, own_cost: 1500, target_fee: 10000,
+};
+
+export function scanAssumptions(inputs: ScannerAssumptions): ScannerAssumptions {
+  return { ...inputs, buy_rate: inputs.buy_rate / 100, resale_rate: inputs.resale_rate / 100,
+    investor_margin: inputs.investor_margin / 100 };
+}
+
+export const scannerPath = "/wholesale-scanner";
+export const analysisPattern = scannerPath + "/property/:propertyId";
+export const savedAnalysisPattern = scannerPath + "/saved/:crmId";
+
+export function analysisPath(propertyId: string) {
+  return scannerPath + "/property/" + encodeURIComponent(propertyId);
+}
+
+export function savedAnalysisPath(propertyId: string) {
+  return scannerPath + "/saved/" + encodeURIComponent(propertyId);
+}
+
+export function crmPropertyPath(propertyId: string) {
+  return "/properties/" + encodeURIComponent(propertyId) + "?tab=Acquisition";
+}
+
+export function canManageAcquisition(role: string | null) {
+  return role === "owner" || role === "admin" || role === "acquisitions_manager";
+}
+
+export function safeListingLink(value?: string | null) {
+  if (!value) return null;
+  try {
+    const link = new URL(value);
+    return (link.protocol === "http:" || link.protocol === "https:") && !link.username && !link.password
+      ? link.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function selectedDeal(result: ScanResult | null, propertyId: string) {
+  return result?.rows.find(row => row.property_id === propertyId);
+}
+
+export function selectedComparables(result: ScanResult, row: Deal) {
+  const uniqueAddress = result.rows.filter(other => other.address === row.address).length === 1;
+  return result.comparables.filter(comp => comp.subject_property_id
+    ? comp.subject_property_id === row.property_id
+    : uniqueAddress && comp.subject === row.address);
+}
+
+export const scenarioNames = ["conservative", "central", "optimistic"] as const;
+export type ScenarioName = typeof scenarioNames[number];
+export type Scenario = {
+  resale_value: number | null;
+  valuation_basis: "market_value_proxy" | "manual_assumption";
+  seller_price: number | null;
+  repair_override: number | null;
+  holding_months: number | null;
+};
+
+export type Terms = {
+  mode: "simple" | "detailed";
+  holding_months: number;
+  renovation_months: number;
+  bundled_holding: number;
+  bundled_resale_rate: number;
+  buy_rate: number;
+  investor_margin: number;
+  minimum_investor_profit: number;
+  own_cost: number;
+  target_fee: number;
+  assignment_fee: number | null;
+  wholesaler_earnest: number;
+  buyer_earnest: number;
+  purchase_closing_fixed: number;
+  monthly_taxes: number;
+  monthly_insurance: number;
+  monthly_utilities: number;
+  monthly_other: number;
+  loan_fraction: number;
+  annual_interest_rate: number;
+  points_rate: number;
+  origination_fee: number;
+  resale_closing_rate: number;
+  commission_rate: number;
+  resale_other: number;
+};
+
+export type RepairAllowance = {
+  category: string; unit: string; quantity: number; unit_cost_low: number; unit_cost_high: number;
+  minimum_low: number; minimum_high: number; override: number | null;
+};
+export type RepairScope = { profile_name: string | null; contingency_rate: number; items: RepairAllowance[] };
+
+export type Catalog = {
+  profile: { profile_name: string; effective_date: string };
+  match_reason: string;
+  contingency_pct: number;
+  items: Array<{
+    category: string; unit_type: string; cost_low_per_unit: number; cost_high_per_unit: number;
+    minimum_job_cost_low: number; minimum_job_cost_high: number; labor_material_notes: string;
+  }>;
+};
+
+export type UnderwritingDraft = {
+  asking_price: number;
+  rehab_allowance: number;
+  scenarios: Record<ScenarioName, Scenario>;
+  terms: Terms;
+  repair_scope: RepairScope | null;
+};
+
+export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[] };
+
+export type SaveOutcome = { property_id: string; created: boolean; has_analysis: boolean };
+
+export type SavedOpportunity = {
+  property_id: string;
+  version: number;
+  imported_at: string;
+  updated_at: string;
+  checklist: string[];
+  original_listing: { source: string; provider_property_id: string | null; listing_last_seen_at: string | null };
+  market_snapshot: Omit<ScanResult, "rows" | "budget" | "screened" | "listing_count" | "sold_count"> & { row: Deal };
+  original_underwriting: { assumptions: UnderwritingDraft; results: UnderwritingResult };
+  current_underwriting: { assumptions: UnderwritingDraft; results: UnderwritingResult };
+};
+
+export type UnderwritingOutcome = {
+  resale_value: number | null;
+  negotiated_purchase_price: number;
+  buyer_acquisition_price: number | null;
+  assignment_fee: number | null;
+  net_wholesale_income: number | null;
+  net_at_buyer_ceiling: number | null;
+  investor_required_profit: number | null;
+  buyer_ceiling: number | null;
+  max_seller_offer: number | null;
+  negotiation_range: { low: number; recommended: number; high: number } | null;
+  required_discount: number | null;
+  required_discount_pct: number | null;
+  investor_net_profit: number | null;
+  investor_roi_pct: number | null;
+  break_even_resale: number | null;
+  break_even_buyer_price: number | null;
+  break_even_seller_price: number | null;
+  buyer_project_cost: number | null;
+  holding_months: number;
+  rehab_cost: number;
+  rehab_basis: string;
+  acquisition: Record<string, number | null>;
+  holding: Record<string, number | null>;
+  financing: Record<string, number | null>;
+  disposition: Record<string, number | null>;
+  cash: Record<string, number | null>;
+  warnings: string[];
+};
+
+export type UnderwritingResult = {
+  scenarios: Record<ScenarioName, UnderwritingOutcome>;
+  rehab: {
+    items: Array<RepairAllowance & { low: number; central: number; high: number }>;
+    subtotals: Record<"low" | "central" | "high", number>;
+    contingencies: Record<"low" | "central" | "high", number>;
+    totals: Record<"low" | "central" | "high", number>;
+  } | null;
+  sensitivity: Array<{
+    label: string; net_at_buyer_ceiling: number | null; net_wholesale_income: number | null;
+    investor_net_profit: number | null; max_seller_offer: number | null;
+  }>;
+  formulas: Record<string, string>;
+};
+
+export function initialDraft(row: Deal, inputs: ScannerAssumptions): UnderwritingDraft {
+  const scenario = (value?: number | null): Scenario => ({
+    resale_value: value && value > 0 ? value : null, valuation_basis: "market_value_proxy",
+    seller_price: null, repair_override: null, holding_months: null,
+  });
+  return {
+    asking_price: row.asking_price,
+    rehab_allowance: inputs.repair,
+    scenarios: {
+      conservative: scenario(row.market_value_low),
+      central: scenario(row.market_value_proxy),
+      optimistic: scenario(row.market_value_high),
+    },
+    terms: {
+      mode: "simple", holding_months: 6, renovation_months: 3,
+      buy_rate: inputs.buy_rate, bundled_resale_rate: inputs.resale_rate, investor_margin: inputs.investor_margin,
+      bundled_holding: inputs.holding, own_cost: inputs.own_cost, target_fee: inputs.target_fee,
+      assignment_fee: null, wholesaler_earnest: 0, buyer_earnest: 0, minimum_investor_profit: 0,
+      purchase_closing_fixed: 0, monthly_taxes: 0, monthly_insurance: 0, monthly_utilities: 0, monthly_other: 0,
+      loan_fraction: 0, annual_interest_rate: 0, points_rate: 0, origination_fee: 0,
+      resale_closing_rate: Math.min(0.02, inputs.resale_rate),
+      commission_rate: Math.max(0, inputs.resale_rate - 0.02), resale_other: 0,
+    },
+    repair_scope: null,
+  };
+}
+
+export function restoreMarketValues(draft: UnderwritingDraft, row: Deal): UnderwritingDraft {
+  const values = [row.market_value_low, row.market_value_proxy, row.market_value_high];
+  const scenarios = { ...draft.scenarios };
+  scenarioNames.forEach((name, index) => {
+    const value = values[index];
+    scenarios[name] = { ...scenarios[name], resale_value: value && value > 0 ? value : null, valuation_basis: "market_value_proxy" };
+  });
+  return { ...draft, scenarios };
+}
+
+export const usd = (value: number | null | undefined) =>
+  value == null ? "—" : value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+export const percent = (value: number | null | undefined) =>
+  value == null ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 2 }) + "%";

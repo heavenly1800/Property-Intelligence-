@@ -32,15 +32,48 @@ class RepairCostService:
     @classmethod
     def select_profile(cls, property_data: dict, profiles: list[dict]) -> tuple[dict, float, str]:
         active = list(profiles)
-        exact = [p for p in active if cls._same(p.get("city"), property_data.get("city")) and cls._same(p.get("zip_code"), property_data.get("zip_code"))]
+        exact = [p for p in active if cls._same(p.get("city"), property_data.get("city")) and cls._same(p.get("zip_code"), property_data.get("zip_code")) and (not property_data.get("state") or cls._same(p.get("state"), property_data.get("state")))]
         if exact: return exact[0], 1.0, "exact city/zip match"
+        city = [p for p in active if not p.get("zip_code") and cls._same(p.get("city"), property_data.get("city")) and cls._same(p.get("state"), property_data.get("state"))]
+        if city: return city[0], 0.9, "city/state match"
         county = [p for p in active if cls._same(p.get("county"), property_data.get("county")) and cls._same(p.get("state"), property_data.get("state"))]
         if county: return county[0], 0.85, "county match"
-        state = [p for p in active if p.get("state") and cls._same(p.get("state"), property_data.get("state")) and not p.get("county")]
+        state = [p for p in active if cls._same(p.get("state"), property_data.get("state")) and not any(p.get(key) for key in ("county", "city", "zip_code"))]
         if state: return state[0], 0.65, "state match"
         default = next((p for p in active if p.get("is_default")), None)
         if not default: raise ValueError("A default repair cost profile is required.")
         return default, 0.4, "default national fallback"
+
+    @staticmethod
+    def extend_cost(quantity, unit_cost, minimum):
+        return max(minimum, quantity * unit_cost) if quantity is not None else minimum
+
+    @classmethod
+    def scenario_catalog(cls, location: dict) -> dict:
+        profile, confidence, reason = cls.select_profile(location, RepairCostRepository.list_profiles())
+        costs = RepairCostRepository.list_items(profile["profile_id"])
+        return {"profile": profile, "match_confidence": confidence, "match_reason": reason,
+                "items": [item for item in costs if item["unit_type"] != "percentage contingency"],
+                "contingency_pct": next((float(item.get("contingency_percentage") or 0) for item in costs
+                                         if item["unit_type"] == "percentage contingency"), 0)}
+
+    @classmethod
+    def price_scenario(cls, scope) -> dict:
+        """Price only user-selected scope using an editable copy of rate allowances."""
+        priced = []
+        for item in scope.items:
+            low = cls.extend_cost(item.quantity, item.unit_cost_low, item.minimum_low) if item.quantity else 0
+            high = cls.extend_cost(item.quantity, item.unit_cost_high, item.minimum_high) if item.quantity else 0
+            if item.override is not None:
+                low = high = item.override
+            priced.append({**item.model_dump(), "low": round(low, 2), "central": round((low + high) / 2, 2),
+                           "high": round(high, 2)})
+        subtotals = {key: round(sum(item[key] for item in priced), 2) for key in ("low", "central", "high")}
+        contingencies = {key: round(value * scope.contingency_rate, 2) for key, value in subtotals.items()}
+        return {"items": priced, "subtotals": subtotals, "contingencies": contingencies,
+                "totals": {key: round(value + contingencies[key], 2) for key, value in subtotals.items()},
+                "profile_name": scope.profile_name, "contingency_rate": scope.contingency_rate,
+                "condition": "unknown", "basis": "user_selected_scope_and_rate_assumptions"}
 
     @classmethod
     def price_analysis(cls, items: list[dict], property_data: dict, profiles=None, cost_items=None) -> dict:
@@ -71,8 +104,8 @@ class RepairCostService:
             unit_high = float(assumption["cost_high_per_unit"])
             minimum_low = float(assumption["minimum_job_cost_low"])
             minimum_high = float(assumption["minimum_job_cost_high"])
-            extended_low = max(minimum_low, q_low * unit_low) if defensible_quantity else minimum_low
-            extended_high = max(minimum_high, q_high * unit_high) if defensible_quantity else minimum_high
+            extended_low = cls.extend_cost(q_low if defensible_quantity else None, unit_low, minimum_low)
+            extended_high = cls.extend_cost(q_high if defensible_quantity else None, unit_high, minimum_high)
             priced.append({
                 **source, "category": category, "estimated_quantity_low": quantity_low,
                 "estimated_quantity_high": quantity_high, "quantity_unit": source.get("quantity_unit") or assumption["unit_type"],

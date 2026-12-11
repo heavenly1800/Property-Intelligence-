@@ -1,0 +1,62 @@
+import { useId, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../lib/api";
+import { crmPropertyPath, savedAnalysisPath } from "./wholesaleAnalysisModel";
+import type { Deal, SaveOutcome, ScannerAssumptions, ScanResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
+
+export default function SaveWholesaleOpportunity({ row, market, assumptions, notes, saved, onSaved }: {
+  row: Deal;
+  market: ScanResult;
+  assumptions: ScannerAssumptions;
+  notes?: WorkspaceNotes;
+  saved?: SaveOutcome;
+  onSaved: (result: SaveOutcome) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const panel = useId();
+  const available = row.property_id && market.city && market.state;
+  if (!available) return null;
+
+  if (saved) return <div className="wholesale-save-result">
+    <span role="status">{saved.created ? "Saved to CRM" : "Already in your CRM"}</span>
+    <Link to={saved.has_analysis ? savedAnalysisPath(saved.property_id) : crmPropertyPath(saved.property_id)}>
+      {saved.has_analysis ? "Open saved analysis" : "Open existing CRM record"}
+    </Link>
+  </div>;
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      const outcome = await api.post<SaveOutcome>("/wholesale-scanner/opportunities", {
+        scanner_id: row.property_id, city: market.city, state: market.state,
+        screened_at: market.screened_at, assumptions,
+        underwriting: notes?.draft, checklist: notes?.checked ?? [], note,
+      });
+      onSaved(outcome);
+      setOpen(false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not save this opportunity.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="wholesale-save">
+    <button className="wholesale-button" type="button" aria-expanded={open} aria-controls={panel}
+      onClick={() => setOpen(!open)} disabled={busy}>Save to CRM</button>
+    {open && <form id={panel} onSubmit={event => { event.preventDefault(); void save(); }}>
+      <label className="wholesale-field"><span>Acquisition note (optional)</span>
+        <textarea value={note} maxLength={4000} disabled={busy} onChange={event => setNote(event.target.value)} rows={3} />
+      </label>
+      <div className="wholesale-actions">
+        <button className="wholesale-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Confirm save"}</button>
+        <button className="wholesale-button" type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+      {error && <p role="alert" className="wholesale-warning">{error}</p>}
+    </form>}
+  </div>;
+}

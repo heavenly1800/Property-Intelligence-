@@ -4,12 +4,16 @@ from typing import Literal, Optional
 WorkflowStage = Literal[
     "NEW_LEAD",
     "RESEARCH",
+    "QUALIFIED",
+    "CONTACT_PENDING",
+    "CONTACTED",
     "READY_TO_OFFER",
     "OFFER_SENT",
     "NEGOTIATING",
     "UNDER_CONTRACT",
     "MARKETING",
     "SOLD",
+    "REJECTED",
     "ARCHIVED",
 ]
 

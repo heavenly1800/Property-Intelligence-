@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import AcquisitionCrmSection from "../components/property-detail/AcquisitionCrmSection";
+import { api } from "../lib/api";
+import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
+import { canManageAcquisition, crmPropertyPath, scanAssumptions, scannerDefaults, scannerPath, usd } from "./wholesaleAnalysisModel";
+import type { SavedOpportunity, WorkspaceNotes } from "./wholesaleAnalysisModel";
+
+function notesFrom(record: SavedOpportunity): WorkspaceNotes {
+  return { draft: record.current_underwriting.assumptions, checked: record.checklist };
+}
+
+export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: string }) {
+  const { role } = useAuth();
+  const editable = canManageAcquisition(role);
+  const [record, setRecord] = useState<SavedOpportunity | null>(null);
+  const [notes, setNotes] = useState<WorkspaceNotes>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [showCrm, setShowCrm] = useState(false);
+  const endpoint = "/wholesale-scanner/opportunities/" + encodeURIComponent(propertyId);
+
+  useEffect(() => {
+    let active = true;
+    void api.get<SavedOpportunity>(endpoint).then(
+      response => { if (active) { setRecord(response); setNotes(notesFrom(response)); } },
+      failure => { if (active) setError(failure instanceof Error ? failure.message : "Saved analysis could not be loaded."); },
+    ).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [endpoint]);
+
+  async function save() {
+    if (!record || !notes.draft || saving) return;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    const submitted = notes;
+    try {
+      const response = await api.put<SavedOpportunity>(endpoint, {
+        expected_version: record.version, underwriting: submitted.draft, checklist: submitted.checked,
+      });
+      setRecord(response);
+      setNotes(current => current === submitted ? notesFrom(response) : current);
+      setMessage("Underwriting and checklist saved.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Underwriting could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!record) return <main className="acquisition-workspace wholesale-workspace">
+    <Link to={scannerPath}>Back to market scanner</Link><h1>Saved wholesale analysis</h1>
+    {loading ? <p role="status">Loading saved opportunity…</p> : <p role="alert">{error}</p>}
+    <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
+  </main>;
+
+  const market = record.market_snapshot;
+  const changed = notes.draft !== record.current_underwriting.assumptions || notes.checked !== record.checklist;
+
+  return <WholesalePropertyAnalysis row={market.row} market={market} comps={market.comparables}
+    assumptions={market.underwriting_inputs ?? scanAssumptions(scannerDefaults)} notes={notes}
+    updateNotes={update => setNotes(update)} stored={record.current_underwriting} editable={editable}
+    actions={<>
+      <div className="wholesale-actions">
+        <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
+        {editable && <button className="wholesale-button" type="button" disabled={saving || !changed} onClick={() => void save()}>
+          {saving ? "Saving…" : "Save underwriting changes"}
+        </button>}
+        {editable && <button className="wholesale-button" type="button" aria-expanded={showCrm} onClick={() => setShowCrm(!showCrm)}>
+          {showCrm ? "Hide acquisition CRM" : "Manage acquisition"}
+        </button>}
+      </div>
+      <details className="wholesale-details">
+        <summary>Original import and underwriting</summary>
+        <p>{record.original_listing.source} · Imported {new Date(record.imported_at).toLocaleString()}</p>
+        {record.original_listing.provider_property_id && <p>Source record {record.original_listing.provider_property_id}</p>}
+        <p>Original central resale assumption {usd(record.original_underwriting.assumptions.scenarios.central.resale_value)}.
+          {" "}Original central rehab {usd(record.original_underwriting.results.scenarios.central.rehab_cost)}.</p>
+        <p>Current underwriting saved {new Date(record.updated_at).toLocaleString()}</p>
+      </details>
+      {message && <p role="status">{message}</p>}
+      {error && <p role="alert" className="wholesale-warning">{error}</p>}
+    </>}
+    crmPanel={showCrm && editable ? <AcquisitionCrmSection propertyId={propertyId} /> : null}
+  />;
+}
