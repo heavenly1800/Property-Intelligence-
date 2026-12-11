@@ -1,6 +1,9 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from pydantic import ValidationError
+
+from app.schemas.wholesale_repair import RepairScope
 from app.services.repair_cost_service import RepairCostService
 from app.services.vision_analysis_service import PropertyConditionAnalysisService
 
@@ -27,6 +30,36 @@ class RegionalRepairCostEngineTest(unittest.IsolatedAsyncioTestCase):
     def test_national_fallback(self):
         profile, confidence, reason = RepairCostService.select_profile({"city": "Reno", "state": "NV"}, PROFILES)
         self.assertEqual(profile["profile_id"], "national"); self.assertEqual(confidence, .4); self.assertEqual(reason, "default national fallback")
+
+    def test_city_only_profile_and_unrelated_city_do_not_replace_state_fallback(self):
+        city = {"profile_id": "toledo", "city": "Toledo", "state": "OH"}
+        state = {"profile_id": "oh", "state": "OH"}
+        profiles = [city, state, *PROFILES]
+        self.assertEqual(RepairCostService.select_profile({"city": "Toledo", "state": "OH"}, profiles)[2], "city/state match")
+        self.assertEqual(RepairCostService.select_profile({"city": "Dayton", "state": "OH"}, profiles)[0], state)
+        self.assertEqual(RepairCostService.select_profile({"city": "Toledo", "state": "OR"}, profiles)[0]["profile_id"], "national")
+
+    def test_catalog_returns_only_rate_items_and_separate_contingency(self):
+        with patch("app.services.repair_cost_service.RepairCostRepository.list_profiles", return_value=PROFILES), \
+                patch("app.services.repair_cost_service.RepairCostRepository.list_items", return_value=ITEMS) as get_items:
+            catalog = RepairCostService.scenario_catalog({"state": "OH"})
+        get_items.assert_called_once_with("national")
+        self.assertEqual(catalog["items"], ITEMS[:1])
+        self.assertEqual(catalog["contingency_pct"], 15)
+
+    def test_wholesale_scope_prices_minimums_overrides_and_contingency(self):
+        allowance = {"category": "flooring", "unit": "square foot", "quantity": 200,
+                     "unit_cost_low": 4, "unit_cost_high": 10, "minimum_low": 1000, "minimum_high": 1100}
+        scope = RepairScope(contingency_rate=.10, items=[allowance, {**allowance, "quantity": 0},
+                                                       {**allowance, "override": 500}, {**allowance, "override": 0}])
+        result = RepairCostService.price_scenario(scope)
+        self.assertEqual(result["totals"], {"low": 1650, "central": 2200, "high": 2750})
+        self.assertEqual([item["central"] for item in result["items"]], [1500, 0, 500, 0])
+        self.assertEqual(result["condition"], "unknown")
+        self.assertEqual(RepairCostService.price_scenario(scope.model_copy(update={"contingency_rate": 0}))["totals"]["central"], 2000)
+        for invalid in ({"quantity": float("inf")}, {"quantity": -1}, {"unit_cost_high": 3}, {"override": -1}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                RepairScope(items=[{**allowance, **invalid}])
 
     def test_minimum_job_cost_for_unknown_quantity(self):
         result = RepairCostService.price_analysis([{"category": "flooring", "description": "Visible damage", "area": "room"}], {}, PROFILES, ITEMS)
