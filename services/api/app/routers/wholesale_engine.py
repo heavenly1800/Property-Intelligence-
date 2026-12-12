@@ -3,7 +3,7 @@
 import math
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from urllib.parse import urlencode, urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
@@ -17,11 +17,12 @@ from app.routers.wholesale_valuation_v4 import (
     positive_median,
 )
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTerms
-from app.services.wholesale_underwriting_service import bundled_rehab, solve_case
+from app.schemas.wholesale_strategy import ListingReference
+from app.services.wholesale_underwriting_service import bundled_rehab, evaluate_strategy_case
+from app.services.wholesale_listing_evidence import listing_evidence
 
 NEIGHBORHOOD_RADII = (0.5, 1, 2, MAX_DISTANCE_MILES)
 MAX_COMPARABLES = 8
-LISTING_RISK_TERMS = ("auction", "starting bid", "fire damage", "condemned", "cash only", "land only", "tear down")
 CATEGORY_ORDER = (
     "Meets target provisionally",
     "Positive but below target",
@@ -209,7 +210,7 @@ def select_comparables(sales, grouped_sales, listing, subject, sqft, address):
     return matches, excluded_grouped, len(outliers), exclusions[:12]
 
 
-def apply_underwriting(row, rehab_allowance, terms):
+def apply_underwriting(row, rehab_allowance, terms, strategy=None, *, today=None):
     rehab = bundled_rehab(rehab_allowance)
     row.update(
         rehab_assumption=rehab_allowance,
@@ -226,33 +227,41 @@ def apply_underwriting(row, rehab_allowance, terms):
         "required_seller_discount_dollars",
     )
     row.update(dict.fromkeys(outputs))
+    reference = ListingReference.model_validate(row.get("listing_reference") or {})
     if row["market_value_proxy"] is None:
-        row["optimization"] = solve_case(row["asking_price"], UnderwritingCase(), terms, rehab["central"])["optimization"]
+        result = evaluate_strategy_case(row["asking_price"], UnderwritingCase(), terms, rehab["central"],
+                                        strategy, reference, today=today)
+        row.update(optimization=result["optimization"], strategy_analysis={"central": result["strategy"]})
         return
 
     asking = row["asking_price"]
     cases = {
-        name: solve_case(asking, UnderwritingCase.model_construct(resale_value=row[key]), terms, rehab[name])
+        name: evaluate_strategy_case(asking, UnderwritingCase.model_construct(resale_value=row[key]), terms, rehab[name],
+                                     strategy, reference, today=today)
         for name, key in (("conservative", "market_value_low"), ("central", "market_value_proxy"),
                           ("optimistic", "market_value_high"))
     }
     conservative, central, optimistic = (cases[name] for name in ("conservative", "central", "optimistic"))
     margin = central["net_at_buyer_ceiling_margin_pct"]
+    seller_max = central["max_seller_offer"]
+    downside_max = conservative["max_seller_offer"]
     row.update(
         optimization=central["optimization"],
+        strategy_analysis={name: case["strategy"] for name, case in cases.items()},
+        downside_target_met=conservative["optimization"]["classification"] == "Target achieved provisionally",
         buyer_purchase_closing_estimate=round(central["buyer_closing_at_ceiling"]),
         buyer_resale_cost_estimate=round(central["disposition"]["bundled_disposition"]),
         buyer_max_price_proxy=round(central["buyer_ceiling"]),
-        max_seller_offer_for_target_fee=round(central["max_seller_offer"]),
+        max_seller_offer_for_target_fee=round(seller_max) if seller_max is not None else None,
         net_assignment_at_asking_proxy=round(central["net_at_buyer_ceiling"]),
         net_margin_at_asking_pct=round(margin, 2) if margin is not None else None,
-        required_seller_discount_pct=round(central["required_discount_pct"], 2),
+        required_seller_discount_pct=round(central["required_discount_pct"], 2) if central["required_discount_pct"] is not None else None,
         downside_net=round(conservative["net_at_buyer_ceiling"]),
         upside_net=round(optimistic["net_at_buyer_ceiling"]),
-        downside_max_seller_offer=round(conservative["max_seller_offer"]),
-        downside_required_seller_discount_pct=round(conservative["required_discount_pct"], 2),
+        downside_max_seller_offer=round(downside_max) if downside_max is not None else None,
+        downside_required_seller_discount_pct=round(conservative["required_discount_pct"], 2) if conservative["required_discount_pct"] is not None else None,
         gross_assignment_spread_at_asking=round(central["spread_at_buyer_ceiling"]),
-        required_seller_discount_dollars=round(central["required_discount"]) if central["max_seller_offer"] > 0 else None,
+        required_seller_discount_dollars=round(central["required_discount"]) if seller_max else None,
     )
 
 
@@ -265,6 +274,7 @@ def rank_rows(rows, target):
             score = None
         else:
             discount = row["downside_required_seller_discount_pct"]
+            discount = 100 if discount is None else discount
             # Bounded downside, evidence, discount and completeness contributions.
             # Upside and central fees never contribute to the score.
             profit = (1 + min(1, max(-1, downside / target))) / 2
@@ -274,7 +284,8 @@ def rank_rows(rows, target):
             if anomalies or row["comparable_evidence_quality"] == "weak":
                 # Put potentially viable flagged deals in a review queue. Keep deals
                 # that miss even the central discount screen with the nonviable rows.
-                category = "Verification required" if row["required_seller_discount_pct"] <= 30 else "Not viable under assumptions"
+                central_discount = row["required_seller_discount_pct"]
+                category = "Verification required" if central_discount is not None and central_discount <= 30 else "Not viable under assumptions"
             elif downside >= target:
                 category = "Meets target provisionally"
             elif downside > 0:
@@ -298,7 +309,8 @@ def rank_rows(rows, target):
 
 
 def analyze(listings, sales, a, *, today=None):
-    sales, grouped_sales = prepare_sales(sales, today or date.today())
+    today = today or date.today()
+    sales, grouped_sales = prepare_sales(sales, today)
     terms = UnderwritingTerms(bundled_holding=a.holding, bundled_resale_rate=a.resale_rate, buy_rate=a.buy_rate,
                               investor_margin=a.investor_margin, own_cost=a.own_cost, target_fee=a.target_fee)
     rows, evidence = [], []
@@ -334,9 +346,9 @@ def analyze(listings, sales, a, *, today=None):
             for distance, sale in matches
         ], sqft)
         market_value = valuation["base"]
-        anomalies = [f"listing text: {term}" for term in LISTING_RISK_TERMS if term in subject["remarks"]]
-        if price < 20_000 or (market_value is not None and price < 0.25 * market_value):
-            anomalies.insert(0, "extreme asking price; verify auction/title/listing")
+        acquisition_evidence, anomalies = listing_evidence(
+            listing, price=price, market_value=market_value, days_on_market=subject["days_on_market"],
+        )
         missing = [label for key, label in MISSING_FIELD_LABELS.items() if subject[key] is None or subject[key] == ""]
         flags = anomalies + [f"{label} unavailable" for label in missing]
         if excluded_grouped:
@@ -359,6 +371,7 @@ def analyze(listings, sales, a, *, today=None):
             "zip_code": record_text(listing.get("zipCode")) or None,
             "listing_source_url": listing_url(listing),
             "listing_last_seen_at": listing_date(listing.get("lastSeenDate")),
+            "listing_reference": reference_from_listing(listing.get("lastSeenDate")).model_dump(mode="json"),
             "asking_price": price,
             "sqft": sqft,
             "days_on_market": subject["days_on_market"],
@@ -381,11 +394,12 @@ def analyze(listings, sales, a, *, today=None):
             "excluded_comparables": [comparable_record(address, property_id, distance, sale, None, reason)
                                      for distance, sale, reason in exclusions],
             "listing_anomalies": anomalies,
+            "acquisition_evidence": acquisition_evidence,
             "missing_listing_fields": missing,
             "flags": "; ".join(flags),
             "listing_search_url": "https://www.google.com/search?" + urlencode({"q": address + " real estate listing"}),
         }
-        apply_underwriting(row, a.repair, terms)
+        apply_underwriting(row, a.repair, terms, a.strategy, today=today)
         rows.append(row)
 
         weights = valuation["weights"] or [None] * len(matches)
@@ -404,6 +418,21 @@ def listing_date(value):
         return date.fromisoformat(day).isoformat()
     except ValueError:
         return None
+
+
+def reference_from_listing(value):
+    raw = record_text(value)
+    if not raw:
+        return ListingReference()
+    try:
+        if len(raw) == 10:
+            return ListingReference(last_seen_on=date.fromisoformat(raw))
+        timestamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if timestamp.tzinfo is not None:
+            return ListingReference(last_seen_on=timestamp.date(), last_seen_at=timestamp)
+    except ValueError:
+        pass
+    return ListingReference(invalid_timestamp=True)
 
 
 def comparable_record(address, property_id, distance, sale, weight, reason):

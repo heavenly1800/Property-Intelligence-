@@ -9,6 +9,7 @@ from app.infrastructure.database.supabase import service_supabase
 from app.infrastructure.database.wholesale_opportunity_repository import WholesaleOpportunityRepository
 from app.routers import wholesale_engine
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingScenarios, UnderwritingTerms, WholesaleUnderwritingInput
+from app.schemas.wholesale_strategy import ListingReference
 from app.services.wholesale_underwriting_service import analyze_wholesale
 
 SOURCE_NAME = "RentCast"
@@ -66,6 +67,7 @@ def initial_underwriting(row, a):
     }
     return WholesaleUnderwritingInput(
         asking_price=row["asking_price"], rehab_allowance=a.repair,
+        strategy=a.strategy, listing_reference=ListingReference.model_validate(row.get("listing_reference") or {}),
         scenarios=UnderwritingScenarios(**cases),
         terms=UnderwritingTerms(
             bundled_holding=a.holding, bundled_resale_rate=a.resale_rate, buy_rate=a.buy_rate,
@@ -83,7 +85,8 @@ def canonical_underwriting(draft, baseline):
             case = case.model_copy(update={"resale_value": getattr(baseline.scenarios, name).resale_value})
         cases[name] = case
     return draft.model_copy(update={
-        "asking_price": baseline.asking_price, "scenarios": UnderwritingScenarios(**cases),
+        "asking_price": baseline.asking_price, "listing_reference": baseline.listing_reference,
+        "scenarios": UnderwritingScenarios(**cases),
     })
 
 

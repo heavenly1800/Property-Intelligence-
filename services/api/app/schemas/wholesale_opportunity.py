@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
+from app.schemas.wholesale_strategy import WholesaleStrategy
 
 City = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 State = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{2}$")]
@@ -33,6 +34,7 @@ class ScanAssumptions(BaseModel):
     investor_margin: Annotated[float, Field(ge=0, lt=1)] = .15
     own_cost: Annotated[float, Field(ge=0, le=100_000_000)] = 1_500
     target_fee: Annotated[float, Field(gt=0, le=100_000_000)] = 10_000
+    strategy: WholesaleStrategy | None = None
 
     @model_validator(mode="after")
     def check_rates(self):

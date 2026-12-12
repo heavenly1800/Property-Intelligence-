@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hypotheticalDraft, optimizationMoney, optimizationShortfall, optimizationThreshold, percent, scenarioNames } from "./wholesaleAnalysisModel";
 import type { Optimization, UnderwritingDraft, UnderwritingResult } from "./wholesaleAnalysisModel";
+import { StrategyResults } from "./WholesaleStrategy";
 
 const criteriaLabels: Record<string, string> = {
   net_income: "Net wholesale income",
   investor_profit: "Investor profit",
   positive_seller_price: "Minimum valid seller price",
+  buyer_discount: "Maximum buyer price at required discount",
 };
 const thresholdLabels: Record<string, string> = {
   max_seller_price: "Maximum seller price at all targets",
@@ -114,6 +116,11 @@ export default function WholesaleOptimization({ draft, baseline, apply }: {
     {preview && <button type="button" className="wholesale-button" onClick={() => { apply(preview.draft); reset(); }}>
       Apply to underwriting draft
     </button>}
+    {preview?.result.scenarios.central.strategy?.mode === "listed_assignment" && <details>
+      <summary>Hypothetical listed-assignment outcomes</summary>
+      <StrategyResults cases={{ conservative: preview.result.scenarios.conservative.strategy,
+        central: preview.result.scenarios.central.strategy, optimistic: preview.result.scenarios.optimistic.strategy }} />
+    </details>}
     {diagnostic && <details><summary>Central scenario requirements</summary>
       <OptimizationDetails diagnostic={diagnostic} />
     </details>}

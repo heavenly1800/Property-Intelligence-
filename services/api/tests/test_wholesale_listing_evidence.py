@@ -1,0 +1,77 @@
+import unittest
+from time import perf_counter
+
+from app.services.wholesale_listing_evidence import listing_evidence
+from test_wholesale_valuation_v4 import analyze, listing, sale
+
+
+def evaluate(raw, *, price=100_000, value=150_000, days=12):
+    evidence, flags = listing_evidence(raw, price=price, market_value=value, days_on_market=days)
+    return {(signal["kind"], signal["certainty"]) for signal in evidence["transactions"]}, evidence, flags
+
+
+class ListingEvidenceTest(unittest.TestCase):
+    def test_structured_sale_types_and_boolean_indicators(self):
+        for raw, kind in [
+            ({"transactionType": "Traditional sale"}, "traditional"), ({"isREO": True}, "reo"),
+            ({"saleType": "Bank-owned"}, "reo"), ({"saleType": "Completed foreclosure"}, "foreclosure"),
+            ({"saleType": "Pre-foreclosure"}, "pre_foreclosure"), ({"saleType": "Auction"}, "auction"),
+            ({"saleType": "Sheriff's sale"}, "sheriff"), ({"saleType": "Tax sale"}, "tax"),
+            ({"saleType": "Short sale"}, "short_sale"), ({"saleType": "Fractional ownership"}, "fractional"),
+            ({"assignable": False}, "non_assignable"),
+        ]:
+            with self.subTest(raw=raw):
+                self.assertIn((kind, "reported"), evaluate(raw)[0])
+
+    def test_negation_ambiguity_and_conflicting_sources(self):
+        signals, _, flags = evaluate({"isAuction": True, "remarks": "Not an auction. Not in foreclosure."})
+        self.assertEqual(signals, {("auction", "reported"), ("auction", "negated")})
+        self.assertFalse(flags)
+        signals, _, _ = evaluate({"remarks": "Possible auction. Pre-foreclosure. Assignment is not permitted."})
+        self.assertEqual(signals, {("auction", "uncertain"), ("pre_foreclosure", "explicit"), ("non_assignable", "explicit")})
+        self.assertIn(("foreclosure_unspecified", "uncertain"), evaluate({"remarks": "In foreclosure."})[0])
+        self.assertFalse(evaluate({"remarks": "No assignment fees. Non-assignable loan."})[0])
+
+    def test_price_anomalies_do_not_assert_ownership(self):
+        signals, evidence, flags = evaluate({"remarks": "Asking price is the down payment. Land only. Partial ownership."},
+                                           price=5_888)
+        self.assertEqual(signals, {("fractional", "explicit")})
+        self.assertIn("down payment advertised", evidence["price_warnings"])
+        self.assertIn("land-only sale", evidence["price_warnings"])
+        self.assertIn("partial ownership advertised", evidence["price_warnings"])
+        self.assertTrue(flags[0].startswith("extreme asking price"))
+        signals, _, _ = evaluate({}, price=5_888)
+        self.assertFalse(signals)
+        self.assertIn("monthly payment advertised", evaluate({"remarks": "Price shown is the monthly payment"})[1]["price_warnings"])
+        self.assertIn("full purchase price unclear", evaluate({"remarks": "Contact agent for full price"})[1]["price_warnings"])
+
+    def test_research_observations_and_price_history_are_attributed(self):
+        _, evidence, _ = evaluate({
+            "remarks": "Motivated seller. Bring offers. Property is vacant. Fixer-upper. Estate sale. Back on market.",
+            "history": {"2026-01-01": {"event": "Sale Listing", "price": 120_000},
+                        "2026-01-20": {"event": "Price Change", "price": 100_000}},
+        }, days=105)
+        indicators = {item["kind"]: item["source"] for item in evidence["indicators"]}
+        self.assertEqual(indicators["price_reduction"], "listing price history")
+        self.assertEqual(indicators["market_exposure"], "days on market")
+        for kind in ("motivated_seller", "offers_requested", "vacancy", "condition", "estate_sale", "back_on_market"):
+            self.assertEqual(indicators[kind], "listing remarks")
+        _, missing, _ = evaluate({"history": {"2026-99-99": {"event": "Price Change", "price": 1}}})
+        self.assertFalse(missing["remarks_available"])
+        self.assertFalse(missing["price_history_available"])
+
+    def test_410_listing_batch_preserves_financial_results(self):
+        sales = [sale(index, 280_000) for index in range(1, 7)]
+        raw = [listing(id=f"listing-{i}", formattedAddress=f"{i} Fixture St", price=100_000,
+                       remarks="Traditional sale. Bring offers.") for i in range(410)]
+        raw[-1]["saleType"] = "Bank-owned"
+        started = perf_counter()
+        rows, _ = analyze(raw, sales)
+        elapsed = perf_counter() - started
+        self.assertEqual(len(rows), 410)
+        self.assertEqual(len({row["net_assignment_at_asking_proxy"] for row in rows}), 1)
+        self.assertTrue(any(row["downside_target_met"] for row in rows))
+        self.assertTrue(any(any(signal["kind"] == "reo" for signal in row["acquisition_evidence"]["transactions"])
+                            for row in rows))
+        print(f"\n410 synthetic listings with valuation, underwriting and evidence: {elapsed:.3f}s")
+        self.assertLess(elapsed, 5)

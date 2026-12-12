@@ -9,6 +9,9 @@ import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import { OptimizationDetails } from "./WholesaleOptimization";
+import { StrategyControls, strategyStatuses } from "./WholesaleStrategy";
+import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, exclusionOptions } from "./wholesaleAcquisitionModel";
+import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
   optimizationMoney, optimizationShortfall, optimizationThreshold,
@@ -21,7 +24,7 @@ import {
 import type { MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import "./WholesaleScanner.css";
 
-const labels: Record<keyof ScannerAssumptions, string> = {
+const labels: Record<Exclude<keyof ScannerAssumptions, "strategy">, string> = {
   max_price: "Maximum asking price ($)", repair: "Central rehabilitation budget ($)", holding: "Holding and financing ($)",
   buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)",
   own_cost: "Wholesaler expenses ($)", target_fee: "Target net wholesale income ($)",
@@ -59,10 +62,13 @@ function MarketSummary({ result, budget }: { result: ScanResult; budget: Budget 
   </section>;
 }
 
-function OpportunityCard({ row, result, children }: { row: Deal; result: ScanResult; children: ReactNode }) {
+function OpportunityCard({ row, result, exclusions, children }: { row: Deal; result: ScanResult; exclusions: Exclusion[]; children: ReactNode }) {
   const listingSource = safeListingLink(row.listing_source_url);
   const listingLink = listingSource ?? safeListingLink(row.listing_search_url);
   const diagnostic = row.optimization;
+  const acquisition = assessAcquisition(row, exclusions);
+  const strategy = row.strategy_analysis?.central;
+  const listed = strategy?.mode === "listed_assignment";
   const thresholds = diagnostic?.thresholds;
   const facts = [
     row.property_type,
@@ -74,14 +80,21 @@ function OpportunityCard({ row, result, children }: { row: Deal; result: ScanRes
   const metrics = [
     ["Central value", usd(row.market_value_proxy)], ["Conservative value", usd(row.market_value_low)],
     ["Central net", usd(row.net_assignment_at_asking_proxy)], ["Conservative net", usd(row.downside_net)],
-    ["Max seller offer", diagnostic ? optimizationThreshold("max_seller_price", thresholds?.max_seller_price.value) : usd(row.max_seller_offer_for_target_fee)],
-    ["Required discount", diagnostic ? optimizationThreshold("seller_discount_pct", thresholds?.seller_discount_pct.value) : percent(row.required_seller_discount_pct)],
+    ["Max seller offer", listed ? optimizationThreshold("max_seller_price", strategy.max_seller_contract_price)
+      : diagnostic ? optimizationThreshold("max_seller_price", thresholds?.max_seller_price.value) : usd(row.max_seller_offer_for_target_fee)],
+    ["Required seller discount", listed ? optimizationThreshold("seller_discount_pct", strategy.required_seller_discount_pct)
+      : diagnostic ? optimizationThreshold("seller_discount_pct", thresholds?.seller_discount_pct.value) : percent(row.required_seller_discount_pct)],
+    ...(listed ? [["Buyer acquisition ceiling", optimizationThreshold("max_buyer_price", strategy.max_buyer_acquisition_price)],
+      ["Net at proposed terms", optimizationMoney(strategy.proposed?.net_wholesale_income)]] : []),
   ];
   return <article className="command-card scanner-card">
     <div className="scanner-card-heading">
-      <span className={`scanner-classification ${reviewFlag(row) ? "scanner-review" : ""}`}>{row.category}</span>
+      <span className={`scanner-classification ${reviewFlag(row) ? "scanner-review" : ""}`}>{listed ? "At-ask screen · " : ""}{row.category}</span>
       <h3>{row.address}</h3>
       <p className="scanner-facts">{facts.length ? facts.join(" · ") : "Listing characteristics unavailable"}</p>
+      <p><strong>{acquisition.readiness}</strong> · {acquisition.eligibility}</p>
+      <p className="scanner-muted">{acquisition.financial}</p>
+      {listed && <p className="scanner-muted">Listed assignment · last seen {strategy.reference_last_seen_on ?? "unavailable"} · {strategy.reference_status.replaceAll("_", " ")}</p>}
     </div>
     <div className="scanner-price-line"><div><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
       <div><span>Comparable evidence</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
@@ -91,6 +104,17 @@ function OpportunityCard({ row, result, children }: { row: Deal; result: ScanRes
     {row.rehab_scenarios && <p className="scanner-muted">Rehab assumption · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
     {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
     {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Weak comparable evidence. Verify resale value before relying on the modeled path.</p>}
+    <details>
+      <summary>Acquisition evidence</summary>
+      <ul>{acquisition.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      {row.acquisition_evidence?.transactions.map((item, index) =>
+        <p key={index}>{item.source} · {item.certainty} · {item.observation}</p>)}
+      {row.acquisition_evidence?.indicators.map((item, index) =>
+        <p key={index}>{item.source} · {item.observation}</p>)}
+      {!row.acquisition_evidence?.remarks_available && <p>Listing remarks unavailable.</p>}
+      {!row.acquisition_evidence?.price_history_available && <p>Usable listing price history unavailable.</p>}
+      <p>{acquisition.nextAction}</p>
+    </details>
     {diagnostic && <div>
       <p><strong>Central scenario: {diagnostic.classification}</strong> · Target {optimizationMoney(diagnostic.target)} · Shortfall {optimizationShortfall(diagnostic.criteria.net_income?.shortfall)}</p>
       <details>
@@ -122,13 +146,16 @@ function OpportunityCard({ row, result, children }: { row: Deal; result: ScanRes
 export default function WholesaleScanner() {
   const { role } = useAuth();
   const [market, setMarket] = useWholesaleMarket();
-  const { city, state, inputs, result, lastAssumptions, workspaces, budget, filters, resultsScroll } = market;
+  const { city, state, inputs, result, lastAssumptions, workspaces, budget, filters, resultsScroll,
+    acquisitionView, exclusions, minimumPrice } = market;
+  const validPriceBounds = Number.isFinite(minimumPrice) && Number.isFinite(inputs.max_price) &&
+    minimumPrice >= 0 && inputs.max_price > 0 && minimumPrice <= inputs.max_price;
   function primaryInput(key: "max_price" | typeof primaryFinancialInputs[number]) {
     return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
       <input required disabled={busy} type="number" min={key === "repair" ? 0 : 1} max={100000000}
         step="any" value={inputs[key]} onChange={event => {
           const value = Number(event.target.value);
-          setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value } }));
+          setMarket(current => ({ ...current, page: 0, inputs: { ...current.inputs, [key]: value } }));
         }} />
     </label>;
   }
@@ -156,7 +183,7 @@ export default function WholesaleScanner() {
   }
 
   async function scan() {
-    if (busy) return;
+    if (busy || !validPriceBounds) return;
     if (liveMode && !window.confirm("Authorize up to 2 RentCast requests for " + city.trim() + ", " +
       state.toUpperCase() + "? Cached data will be reused when available.")) return;
 
@@ -171,6 +198,8 @@ export default function WholesaleScanner() {
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
+        filters: current.lastAssumptions.strategy?.mode === assumptions.strategy?.mode ? current.filters
+          : { ...current.filters, strategy: "" },
       }));
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 409 && !liveMode
@@ -214,14 +243,16 @@ export default function WholesaleScanner() {
       <Link to={scannerPath}>Return to market scanner</Link>
     </main>;
     const id = row.property_id;
-    return <WholesalePropertyAnalysis key={id} row={row} market={result} actions={saveAction(row, result)}
+    return <WholesalePropertyAnalysis key={id} row={row} market={result} actions={saveAction(row, result)} exclusions={exclusions}
       assumptions={lastAssumptions} comps={selectedComparables(result, row)} notes={workspaces[id]}
       updateNotes={update => setMarket(current => ({
         ...current, workspaces: { ...current.workspaces, [id]: update(current.workspaces[id] ?? {}) },
       }))} />;
   }
 
-  const visible = selectOpportunities(result?.rows ?? [], filters);
+  const scoped = acquisitionResults(result?.rows ?? [], minimumPrice, inputs.max_price, exclusions, acquisitionView);
+  const counts = acquisitionCounts(result?.rows ?? [], minimumPrice, inputs.max_price, exclusions);
+  const visible = selectOpportunities(scoped, filters);
   const page = resultPage(visible, market.page);
   const mode = resultState(result, busy, error, visible.length);
 
@@ -245,11 +276,32 @@ export default function WholesaleScanner() {
             <label className="wholesale-field"><span>State</span><input required disabled={busy} pattern="[A-Za-z]{2}" maxLength={2} value={state}
               onChange={event => { const value = event.target.value.toUpperCase(); setMarket(current => ({ ...current, state: value })); }} /></label>
             {primaryInput("max_price")}
-            <div className="scanner-primary-assumptions">{primaryFinancialInputs.map(primaryInput)}</div>
+            <div className="scanner-primary-assumptions">
+              <label className="wholesale-field"><span>Minimum asking price ($)</span>
+                <input type="number" min={0} max={Math.max(0, inputs.max_price)} step="any" value={minimumPrice || ""}
+                  placeholder="No minimum" onChange={event => {
+                    const value = Number(event.target.value);
+                    setMarket(current => ({ ...current, page: 0, minimumPrice: value }));
+                  }} />
+              </label>
+              {primaryFinancialInputs.map(primaryInput)}
+            </div>
           </div>
+          {!validPriceBounds && <p role="alert" className="scanner-error">Enter a positive maximum at least as high as the minimum.</p>}
           <p className="scanner-muted">Market coverage · Single family listings</p>
+          <StrategyControls value={inputs.strategy} disabled={busy} onChange={strategy =>
+            setMarket(current => ({ ...current, inputs: { ...current.inputs, strategy } }))} />
+          <details className="wholesale-details"><summary>Wholesale eligibility preferences</summary>
+            <p>Exclude these types from recommendations. Removing a preference sends flagged listings to verification. Explicit assignment restrictions stay incompatible.</p>
+            <div className="wholesale-fields">{(Object.entries(exclusionOptions) as [Exclusion, string][]).map(([key, label]) =>
+              <label key={key}><input type="checkbox" checked={exclusions.includes(key)} onChange={event => {
+                const checked = event.target.checked;
+                setMarket(current => ({ ...current, page: 0, exclusions: checked
+                  ? [...current.exclusions, key] : current.exclusions.filter(value => value !== key) }));
+              }} /> {label}</label>)}</div>
+          </details>
           <details className="wholesale-details"><summary>Screening assumptions</summary>
-            <div className="wholesale-fields">{(Object.keys(inputs) as (keyof ScannerAssumptions)[])
+            <div className="wholesale-fields">{(Object.keys(labels) as (keyof typeof labels)[])
               .filter(key => key !== "max_price" && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
               const rate = key.endsWith("_rate") || key === "investor_margin";
               return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
@@ -262,7 +314,7 @@ export default function WholesaleScanner() {
             })}</div>
           </details>
           <div className="scanner-search-controls">
-            <button type="submit" className="scanner-primary" disabled={busy}>
+            <button type="submit" className="scanner-primary" disabled={busy || !validPriceBounds}>
               {busy ? "Searching…" : liveMode ? "Search market with live authorization" : "Search cached market"}
             </button>
             <label className="scanner-live"><input type="checkbox" checked={liveMode} disabled={busy || !allowedLive}
@@ -292,6 +344,29 @@ export default function WholesaleScanner() {
       <section className="scanner-results" aria-labelledby="scanner-results">
         <div className="scanner-section-heading"><h2 id="scanner-results">Opportunities</h2><span>{visible.length} of {result.rows.length} shown</span></div>
         <div className="scanner-filter-grid">
+          {lastAssumptions.strategy?.mode === "listed_assignment" && <label className="wholesale-field"><span>Strategy feasibility</span>
+            <select value={filters.strategy ?? ""} onChange={event => {
+              const value = event.target.value;
+              setMarket(current => ({ ...current, page: 0, acquisitionView: "all",
+                filters: { ...current.filters, strategy: value } }));
+            }}>
+              <option value="">All feasibility outcomes</option>
+              {strategyStatuses.map(status => <option key={status}>{status}</option>)}
+            </select>
+          </label>}
+          <label className="wholesale-field"><span>Acquisition view</span>
+            <select value={acquisitionView} onChange={event => {
+              const view = event.target.value as AcquisitionView;
+              setMarket(current => ({ ...current, acquisitionView: view, page: 0 }));
+            }}>
+              {Object.entries(acquisitionViews).map(([key, label]) => <option key={key} value={key}>
+                {label} ({key === "all" ? counts.screened - counts.priceFiltered : counts[key as Exclude<AcquisitionView, "all">]})
+              </option>)}
+            </select>
+          </label>
+          <p className="scanner-muted">{counts.screened} screened · {counts.priceFiltered} outside current local price bounds. Raise the search maximum and rescan to include listings above the original maximum.</p>
+        </div>
+        <div className="scanner-filter-grid">
           <label className="wholesale-field"><span>Search address</span><input type="search" value={filters.address} onChange={event => filter("address", event.target.value)} /></label>
           <label className="wholesale-field"><span>Path to profitability</span>
             <select value={filters.optimization ?? ""} onChange={event => filter("optimization", event.target.value)}>
@@ -319,7 +394,7 @@ export default function WholesaleScanner() {
           <button type="button" className="wholesale-button" onClick={() => setMarket(current => ({ ...current, page: 0, filters: defaultFilters }))}>Clear filters</button>
         </div>}
 
-        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result}>
+        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result} exclusions={exclusions}>
           {row.property_id && <Link className="scanner-primary" to={analysisPath(row.property_id)}
             onClick={() => { const scroll = window.scrollY; setMarket(current => ({ ...current, resultsScroll: scroll })); }}>Analyze property</Link>}
           {saveAction(row, result)}

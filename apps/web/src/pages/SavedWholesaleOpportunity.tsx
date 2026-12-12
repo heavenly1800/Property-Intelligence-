@@ -43,7 +43,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
         expected_version: record.version, underwriting: submitted.draft, checklist: submitted.checked,
       });
       setRecord(response);
-      setNotes(current => current === submitted ? notesFrom(response) : current);
+      setNotes(current => current === submitted ? { ...notesFrom(response), research: current.research } : current);
       setMessage("Underwriting and checklist saved.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Underwriting could not be saved.");
@@ -63,7 +63,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
 
   return <WholesalePropertyAnalysis row={market.row} market={market} comps={market.comparables}
     assumptions={market.underwriting_inputs ?? scanAssumptions(scannerDefaults)} notes={notes}
-    updateNotes={update => setNotes(update)} stored={record.current_underwriting} editable={editable}
+    updateNotes={update => setNotes(update)} stored={record.current_underwriting} editable={editable} crmPropertyId={propertyId}
     actions={<>
       <div className="wholesale-actions">
         <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
@@ -76,6 +76,8 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
       </div>
       <details className="wholesale-details">
         <summary>Original import and underwriting</summary>
+        <p>Original strategy {record.original_underwriting.assumptions.strategy?.mode === "listed_assignment"
+          ? "listed-property assignment" : "investor-value assignment"}.</p>
         <p>{record.original_listing.source} · Imported {new Date(record.imported_at).toLocaleString()}</p>
         {record.original_listing.provider_property_id && <p>Source record {record.original_listing.provider_property_id}</p>}
         <p>Original central resale assumption {usd(record.original_underwriting.assumptions.scenarios.central.resale_value)}.

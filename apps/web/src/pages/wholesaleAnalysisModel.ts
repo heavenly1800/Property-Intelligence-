@@ -1,6 +1,11 @@
+import type { AcquisitionEvidence, ResearchDraft } from "./wholesaleAcquisitionModel.ts";
+
 export type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean };
 
 export type Deal = {
+  strategy_analysis?: Partial<Record<ScenarioName, StrategyAnalysis>>;
+  acquisition_evidence?: AcquisitionEvidence;
+  downside_target_met?: boolean;
   optimization?: Optimization;
   property_id?: string;
   address: string;
@@ -16,6 +21,7 @@ export type Deal = {
   days_on_market?: number | null;
   listing_source_url?: string | null;
   listing_last_seen_at?: string | null;
+  listing_reference?: ListingReference;
   missing_listing_fields?: string[];
   excluded_comparables?: Comp[];
   category: string;
@@ -65,6 +71,34 @@ export type Comp = {
 export type ScannerAssumptions = {
   max_price: number; repair: number; holding: number; buy_rate: number;
   resale_rate: number; investor_margin: number; own_cost: number; target_fee: number;
+  strategy?: WholesaleStrategy | null;
+};
+
+export type WholesaleStrategy = {
+  mode: "listed_assignment" | "investor_value";
+  buyer_discount_unit: "percent" | "dollars";
+  buyer_discount: number;
+  max_seller_discount_rate: number;
+};
+export type ListingReference = { source: "cached_listing"; last_seen_on: string | null;
+  last_seen_at?: string | null; invalid_timestamp?: boolean };
+export type StrategyAnalysis = { mode: "investor_value"; legacy: boolean } | {
+  mode: "listed_assignment"; legacy: false; status: string; binding_constraints: string[];
+  reference_asking_price: number; reference_source: string | null; reference_last_seen_on: string | null;
+  reference_last_seen_at: string | null;
+  reference_status: "missing" | "stale" | "invalid" | "recent_cached";
+  required_buyer_discount: number; buyer_discount_ceiling: number; max_buyer_acquisition_price: number | null;
+  investor_buyer_ceiling: number | null; max_seller_contract_price: number | null;
+  required_seller_reduction: number | null; required_seller_discount_pct: number | null;
+  max_seller_discount_pct: number; wholesaler_expenses: number; target_net_income: number;
+  expense_savings_at_preferred_seller_price: number | null;
+  proposed: { negotiated_purchase_price: number; buyer_acquisition_price: number; assignment_fee: number;
+    net_wholesale_income: number; investor_net_profit: number | null; investor_roi_pct: number | null;
+    investor_required_profit: number | null; buyer_discount: number } | null;
+};
+
+export const listedStrategyDefaults: WholesaleStrategy = {
+  mode: "listed_assignment", buyer_discount_unit: "percent", buyer_discount: 5, max_seller_discount_rate: .25,
 };
 
 export type ScanResult = {
@@ -77,6 +111,7 @@ export type ScanResult = {
 export const scannerDefaults: ScannerAssumptions = {
   max_price: 200000, repair: 35000, holding: 12000, buy_rate: 2, resale_rate: 7,
   investor_margin: 15, own_cost: 1500, target_fee: 10000,
+  strategy: listedStrategyDefaults,
 };
 
 export function scanAssumptions(inputs: ScannerAssumptions): ScannerAssumptions {
@@ -187,9 +222,11 @@ export type UnderwritingDraft = {
   scenarios: Record<ScenarioName, Scenario>;
   terms: Terms;
   repair_scope: RepairScope | null;
+  strategy?: WholesaleStrategy | null;
+  listing_reference?: ListingReference | null;
 };
 
-export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[] };
+export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[]; research?: ResearchDraft };
 
 export type SaveOutcome = { property_id: string; created: boolean; has_analysis: boolean };
 
@@ -206,6 +243,7 @@ export type SavedOpportunity = {
 };
 
 export type UnderwritingOutcome = {
+  strategy?: StrategyAnalysis;
   optimization?: Optimization;
   holding_savings_applied?: number;
   resale_value: number | null;
@@ -314,6 +352,8 @@ export function initialDraft(row: Deal, inputs: ScannerAssumptions): Underwritin
   });
   return {
     asking_price: row.asking_price,
+    strategy: inputs.strategy ?? null,
+    listing_reference: row.listing_reference ?? null,
     rehab_allowance: inputs.repair,
     scenarios: {
       conservative: scenario(row.market_value_low),

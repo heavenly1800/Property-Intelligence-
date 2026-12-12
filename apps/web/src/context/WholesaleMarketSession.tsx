@@ -5,6 +5,8 @@ import { scanAssumptions, scannerDefaults } from "../pages/wholesaleAnalysisMode
 import type { Budget, SaveOutcome, ScannerAssumptions, ScanResult, WorkspaceNotes } from "../pages/wholesaleAnalysisModel";
 import { defaultFilters } from "../pages/wholesaleMarketModel";
 import type { MarketFilters } from "../pages/wholesaleMarketModel";
+import { defaultExclusions } from "../pages/wholesaleAcquisitionModel";
+import type { AcquisitionView, Exclusion } from "../pages/wholesaleAcquisitionModel";
 
 type MarketSession = {
   city: string;
@@ -14,6 +16,9 @@ type MarketSession = {
   result: ScanResult | null;
   budget: Budget | null;
   filters: MarketFilters;
+  acquisitionView: AcquisitionView;
+  exclusions: Exclusion[];
+  minimumPrice: number;
   page: number;
   workspaces: Record<string, WorkspaceNotes>;
   saved: Record<string, SaveOutcome>;
@@ -23,6 +28,7 @@ type MarketSession = {
 const initial: MarketSession = {
   city: "Toledo", state: "OH", inputs: scannerDefaults, lastAssumptions: scanAssumptions(scannerDefaults),
   result: null, budget: null, filters: defaultFilters, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
+  acquisitionView: "recommended", exclusions: defaultExclusions, minimumPrice: 0,
 };
 
 const Context = createContext<[MarketSession, Dispatch<SetStateAction<MarketSession>>] | null>(null);

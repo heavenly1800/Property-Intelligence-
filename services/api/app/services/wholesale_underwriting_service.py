@@ -1,9 +1,11 @@
 """Shared wholesale purchase ceilings, cash requirements, and scenario analysis."""
 
 import math
+from datetime import date
 
 from app.core.settings import get_settings
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTerms, WholesaleUnderwritingInput
+from app.schemas.wholesale_strategy import ListingReference, WholesaleStrategy
 from app.services.financing_analysis_service import FinancingAnalysisService
 
 SCENARIOS = {"conservative": "high", "central": "central", "optimistic": "low"}
@@ -14,6 +16,7 @@ MONEY_TOLERANCE = 1e-7
 NEAR_TARGET_FRACTION = .10
 MODEST_DISCOUNT_PCT = 15
 MODEST_SAVINGS_FRACTION = .20
+REFERENCE_MAX_AGE_DAYS = 30
 FORMULAS = {
     "buyer_ceiling": "(Resale proceeds before price-dependent acquisition costs − rehab − fixed costs − required investor profit) ÷ (1 + buyer closing rate + interest and points per dollar of acquisition).",
     "seller_ceiling": "Buyer acquisition ceiling − wholesale transaction expenses − desired net wholesale income. A fixed assignment fee also caps the seller price.",
@@ -62,7 +65,7 @@ def finite_percent(value, basis):
 
 
 def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_rate, resale_rate,
-                             terms, net, profit, required_profit):
+                             terms, net, profit, required_profit, buyer_limit=None):
     """Invert the same linear cost model used by buyer_ceiling."""
     def criterion(current, threshold, *, maximum=False):
         if current is None or threshold is None:
@@ -91,9 +94,10 @@ def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_ra
         if terms.assignment_fee is not None and terms.assignment_fee < required_fee:
             return None
         target_fee = required_fee if terms.assignment_fee is None else terms.assignment_fee
-        limit = buyer_ceiling(resale, repair, fixed_costs, price_rate, resale_rate,
+        ceiling = buyer_ceiling(resale, repair, fixed_costs, price_rate, resale_rate,
                               terms.investor_margin, terms.minimum_investor_profit,
-                              floor_at_zero=False) - target_fee
+                              floor_at_zero=False)
+        limit = (min(ceiling, buyer_limit) if buyer_limit is not None else ceiling) - target_fee
         return limit if limit >= MIN_SELLER_PRICE else None
 
     thresholds = {}
@@ -107,7 +111,8 @@ def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_ra
     threshold("max_seller_price", limit)
     threshold("seller_reduction", discount)
     threshold("seller_discount_pct", finite_percent(discount, price), not price)
-    threshold("income_only_seller_price", limit if terms.assignment_fee is None else None)
+    income_only = limit if buyer_limit is None else buyer_limit - fee
+    threshold("income_only_seller_price", income_only if income_only is not None and income_only >= MIN_SELLER_PRICE else None)
     if terms.assignment_fee is not None:
         thresholds["income_only_seller_price"] = {
             "status": "impossible" if fixed_fee_shortfall else "not_applicable", "value": None,
@@ -117,11 +122,16 @@ def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_ra
     # Hold price and the required assignment fee fixed. Expense savings can
     # only improve investor economics through those existing cost components.
     acquisition = max(MIN_SELLER_PRICE, price) + fee
+    satisfies_price_cap = buyer_limit is None or acquisition <= buyer_limit + MONEY_TOLERANCE
     available = resale * (1 - resale_rate) - required_profit - acquisition * (1 + price_rate)
     rehab_limit = available - fixed_costs
     holding_limit = available - repair - (fixed_costs - carry)
     combined_gap = max(0, repair + fixed_costs - available)
-    price_valid = price >= MIN_SELLER_PRICE
+    price_valid = price >= MIN_SELLER_PRICE and satisfies_price_cap
+    if buyer_limit is not None:
+        actual_fee = net + terms.own_cost if net is not None else None
+        criteria["buyer_discount"] = criterion(price + actual_fee if actual_fee is not None else None,
+                                               buyer_limit, maximum=True)
     threshold("max_rehab", rehab_limit if not fixed_fee_shortfall and price_valid and rehab_limit >= 0 else None)
     threshold("max_holding", holding_limit if not fixed_fee_shortfall and price_valid and holding_limit >= 0 else None)
     threshold("rehab_savings", max(0, repair - rehab_limit) if thresholds["max_rehab"]["value"] is not None else None)
@@ -149,6 +159,8 @@ def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_ra
     zero_cost_ceiling = buyer_ceiling(resale, 0, fixed_costs - carry, price_rate, resale_rate,
                                      terms.investor_margin, terms.minimum_investor_profit,
                                      floor_at_zero=False)
+    if buyer_limit is not None:
+        zero_cost_ceiling = min(zero_cost_ceiling, buyer_limit)
     salvageable = not fixed_fee_shortfall and zero_cost_ceiling >= MIN_SELLER_PRICE + fee
     characteristics = [label for applies, label in (
         (near, "Near target"), (modest_discount, "Negotiation opportunity"),
@@ -176,7 +188,8 @@ def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_ra
             "characteristics": characteristics, "flexibility": flexibility, "next_action": action, "target": terms.target_fee}
 
 
-def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair, *, finance_stress=1, negotiation_terms=None):
+def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair, *, finance_stress=1,
+               negotiation_terms=None, buyer_limit=None):
     resale = case.resale_value
     price = asking if case.seller_price is None else case.seller_price
     months = case.holding_months or terms.holding_months
@@ -206,8 +219,10 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
     fixed_costs = carry + origination + closing_fixed + resale_fixed
     price_cost_rate = terms.buy_rate + interest_per_dollar + points_per_dollar
 
-    maximum = buyer_ceiling(resale, repair, fixed_costs, price_cost_rate, resale_rate,
+    investor_maximum = buyer_ceiling(resale, repair, fixed_costs, price_cost_rate, resale_rate,
                             terms.investor_margin, terms.minimum_investor_profit) if resale is not None else None
+    maximum = (min(investor_maximum, buyer_limit)
+               if investor_maximum is not None and buyer_limit is not None else investor_maximum)
     seller_max = seller_ceiling(maximum, terms.own_cost, terms.target_fee, terms.assignment_fee) if maximum is not None else None
     spread_capacity = maximum - price if maximum is not None else None
     assignment = terms.assignment_fee
@@ -246,8 +261,10 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
     warnings = []
     if resale is None:
         warnings.append("Resale value is missing. Enter a manual assumption to estimate purchase limits.")
-    if buyer_price is not None and maximum is not None and buyer_price > maximum + .005:
+    if buyer_price is not None and investor_maximum is not None and buyer_price > investor_maximum + .005:
         warnings.append("The buyer acquisition price exceeds the modeled investor ceiling.")
+    if buyer_price is not None and buyer_limit is not None and buyer_price > buyer_limit + MONEY_TOLERANCE:
+        warnings.append("The buyer acquisition price exceeds the selected below-asking discount ceiling.")
     if terms.assignment_fee is not None and terms.assignment_fee < terms.own_cost + terms.target_fee:
         warnings.append("The fixed assignment fee falls short of the desired net wholesale income.")
     if terms.buyer_earnest and buyer_price is not None and buyer_cash_due == 0:
@@ -269,6 +286,7 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
         "net_at_buyer_ceiling_margin_pct": finite_percent(capacity_net, price),
         "investor_required_profit": required_profit,
         "buyer_ceiling": maximum,
+        "investor_buyer_ceiling": investor_maximum,
         "buyer_closing_at_ceiling": maximum * terms.buy_rate + closing_fixed if maximum is not None else None,
         "max_seller_offer": seller_max,
         "negotiation_range": negotiation,
@@ -289,7 +307,7 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
         "holding": holding,
         "holding_savings_applied": savings,
         "optimization": optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_cost_rate,
-                                                 resale_rate, terms, net_wholesale, profit, required_profit),
+                                                 resale_rate, terms, net_wholesale, profit, required_profit, buyer_limit),
         "financing": {"interest": interest if detailed else None, "points": points if detailed else None,
                       "origination": origination if detailed else None, "principal": principal if detailed else None},
         "disposition": disposition,
@@ -298,6 +316,89 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
                  "buyer_cash_due_at_closing": buyer_cash_due, "buyer_peak_cash_before_resale": buyer_cash},
         "warnings": warnings,
     }
+
+
+def evaluate_strategy_case(asking, case, terms, repair, strategy: WholesaleStrategy | None = None,
+                           reference: ListingReference | None = None, *, today=None, **options):
+    """Apply transaction constraints to the shared cost solver and price a candidate contract."""
+    if strategy is None or strategy.mode == "investor_value":
+        outcome = solve_case(asking, case, terms, repair, **options)
+        outcome["strategy"] = {"mode": "investor_value", "legacy": strategy is None}
+        return outcome
+
+    configured_discount = asking * strategy.buyer_discount / 100 if strategy.buyer_discount_unit == "percent" else strategy.buyer_discount
+    required_discount = max(MIN_SELLER_PRICE, configured_discount)
+    buyer_limit = max(0, math.floor((asking - required_discount + MONEY_TOLERANCE) * 100) / 100)
+    outcome = solve_case(asking, case, terms, repair, buyer_limit=buyer_limit, **options)
+    investor_maximum = outcome["investor_buyer_ceiling"]
+    exact_limit = (outcome["optimization"]["thresholds"] or {}).get("max_seller_price", {}).get("value")
+    seller_max = math.floor((exact_limit + MONEY_TOLERANCE) * 100) / 100 if exact_limit is not None else None
+    seller_discount = asking - seller_max if seller_max is not None else None
+    seller_discount_pct = finite_percent(seller_discount, asking)
+    preferred_floor = max(MIN_SELLER_PRICE, math.ceil((asking * (1 - strategy.max_seller_discount_rate) - MONEY_TOLERANCE) * 100) / 100)
+    fee = terms.assignment_fee if terms.assignment_fee is not None else terms.target_fee + terms.own_cost
+    fixed_fee_shortfall = fee < terms.target_fee + terms.own_cost
+    ceiling_impossible = buyer_limit < fee + MIN_SELLER_PRICE - MONEY_TOLERANCE
+    observed = reference.last_seen_on if reference else None
+    age = ((today or date.today()) - observed).days if observed else None
+    reference_status = ("invalid" if reference and reference.invalid_timestamp else "missing" if age is None else "invalid" if age < 0 else
+                        "stale" if age > REFERENCE_MAX_AGE_DAYS else "recent_cached")
+    binding = []
+    if investor_maximum is None or buyer_limit <= investor_maximum + MONEY_TOLERANCE:
+        binding.append("buyer_discount")
+    if investor_maximum is not None and investor_maximum <= buyer_limit + MONEY_TOLERANCE:
+        binding.append("investor_return")
+    if fixed_fee_shortfall:
+        binding.append("fixed_assignment_fee")
+    proposed = None
+    savings = None
+
+    if seller_max is not None:
+        candidate = solve_case(asking, case.model_copy(update={"seller_price": seller_max}),
+                               terms.model_copy(update={"assignment_fee": fee}), repair, buyer_limit=buyer_limit, **options)
+        proposed = {key: candidate[key] for key in (
+            "negotiated_purchase_price", "buyer_acquisition_price", "assignment_fee",
+            "net_wholesale_income", "investor_net_profit", "investor_roi_pct", "investor_required_profit",
+        )}
+        proposed["buyer_discount"] = asking - candidate["buyer_acquisition_price"]
+
+    if fixed_fee_shortfall or ceiling_impossible:
+        status = "Mathematically impossible under selected strategy"
+    elif reference_status != "recent_cached" or investor_maximum is None:
+        status = "Requires listing or valuation verification"
+    elif seller_max is not None and seller_max >= preferred_floor:
+        status = "Potential negotiation opportunity within configured constraints"
+    else:
+        # Check cost improvements at the preferred seller floor using the same
+        # financing, profit, and wholesale constraints as the main result.
+        preferred = solve_case(asking, case.model_copy(update={"seller_price": preferred_floor}), terms,
+                               repair, buyer_limit=buyer_limit, **options)
+        savings = preferred["optimization"]["thresholds"]["combined_expense_savings"]["value"]
+        if savings is not None and savings > MONEY_TOLERANCE:
+            status = "Requires verified cost improvements"
+        elif seller_max is not None:
+            status = "Negotiation exceeding preferred discount limits"
+        else:
+            status = "Significant financial restructuring required"
+
+    outcome["strategy"] = {
+        "mode": "listed_assignment", "legacy": False, "status": status, "binding_constraints": binding,
+        "reference_asking_price": asking, "reference_source": reference.source if reference else None,
+        "reference_last_seen_on": observed.isoformat() if observed else None, "reference_status": reference_status,
+        "reference_last_seen_at": reference.last_seen_at.isoformat() if reference and reference.last_seen_at else None,
+        "required_buyer_discount": required_discount, "buyer_discount_ceiling": buyer_limit,
+        "max_buyer_acquisition_price": outcome["buyer_ceiling"], "investor_buyer_ceiling": investor_maximum,
+        "max_seller_contract_price": seller_max, "required_seller_reduction": seller_discount,
+        "required_seller_discount_pct": seller_discount_pct, "max_seller_discount_pct": strategy.max_seller_discount_rate * 100,
+        "wholesaler_expenses": terms.own_cost, "target_net_income": terms.target_fee,
+        "expense_savings_at_preferred_seller_price": savings, "proposed": proposed,
+    }
+    outcome["max_seller_offer"] = seller_max
+    outcome["required_discount"] = seller_discount
+    outcome["required_discount_pct"] = seller_discount_pct
+    outcome["break_even_seller_price"] = (outcome["optimization"]["thresholds"] or {}).get(
+        "break_even_seller_price", {}).get("value")
+    return outcome
 
 
 def analyze_wholesale(data: WholesaleUnderwritingInput) -> dict:
@@ -313,7 +414,8 @@ def analyze_wholesale(data: WholesaleUnderwritingInput) -> dict:
         repair = case.repair_override
         if repair is None:
             repair = rehab["totals"][band] if rehab else bundled[name]
-        results[name] = solve_case(data.asking_price, case, data.terms, repair, negotiation_terms=negotiation_terms)
+        results[name] = evaluate_strategy_case(data.asking_price, case, data.terms, repair, data.strategy,
+                                               data.listing_reference, negotiation_terms=negotiation_terms)
         results[name]["rehab_basis"] = ("manual_override" if case.repair_override is not None else
                                         "itemized_scope" if rehab else "bundled_assumption")
 
@@ -329,7 +431,8 @@ def analyze_wholesale(data: WholesaleUnderwritingInput) -> dict:
     ]
     sensitivity = []
     for label, changes, stressed_repair, multiplier in stresses:
-        stressed = solve_case(data.asking_price, central.model_copy(update=changes), data.terms, stressed_repair, finance_stress=multiplier)
+        stressed = evaluate_strategy_case(data.asking_price, central.model_copy(update=changes), data.terms, stressed_repair,
+                                          data.strategy, data.listing_reference, finance_stress=multiplier)
         sensitivity.append({"label": label, **{key: stressed[key] for key in
                             ("net_wholesale_income", "net_at_buyer_ceiling", "investor_net_profit", "max_seller_offer")}})
 
