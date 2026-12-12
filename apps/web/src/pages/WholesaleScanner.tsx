@@ -8,6 +8,7 @@ import { ApiError, api } from "../lib/api";
 import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
+import { OptimizationDetails } from "./WholesaleOptimization";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
   safeListingLink, scanAssumptions, selectedComparables, selectedDeal, usd,
@@ -20,10 +21,12 @@ import type { MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import "./WholesaleScanner.css";
 
 const labels: Record<keyof ScannerAssumptions, string> = {
-  max_price: "Maximum asking price ($)", repair: "Repairs ($)", holding: "Holding and financing ($)",
+  max_price: "Maximum asking price ($)", repair: "Central rehabilitation budget ($)", holding: "Holding and financing ($)",
   buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)",
-  own_cost: "Wholesaler expenses ($)", target_fee: "Target net income ($)",
+  own_cost: "Wholesaler expenses ($)", target_fee: "Target net wholesale income ($)",
 };
+const primaryFinancialInputs = ["max_price", "target_fee", "repair"] as const;
+const optimizationFilters = ["Near target", "Negotiation opportunity", "Cost-sensitive opportunity", "Potentially salvageable"];
 
 function freshnessDate(value: string | null | undefined) {
   if (!value) return "Unavailable";
@@ -58,6 +61,8 @@ function MarketSummary({ result, budget }: { result: ScanResult; budget: Budget 
 function OpportunityCard({ row, result, children }: { row: Deal; result: ScanResult; children: ReactNode }) {
   const listingSource = safeListingLink(row.listing_source_url);
   const listingLink = listingSource ?? safeListingLink(row.listing_search_url);
+  const diagnostic = row.optimization;
+  const thresholds = diagnostic?.thresholds;
   const facts = [
     row.property_type,
     row.sqft != null ? row.sqft.toLocaleString() + " sq ft" : null,
@@ -68,8 +73,8 @@ function OpportunityCard({ row, result, children }: { row: Deal; result: ScanRes
   const metrics = [
     ["Central value", usd(row.market_value_proxy)], ["Conservative value", usd(row.market_value_low)],
     ["Central net", usd(row.net_assignment_at_asking_proxy)], ["Conservative net", usd(row.downside_net)],
-    ["Max seller offer", usd(row.max_seller_offer_for_target_fee)],
-    ["Required discount", row.required_seller_discount_pct != null ? percent(row.required_seller_discount_pct) : usd(row.required_seller_discount_dollars)],
+    ["Max seller offer", usd(diagnostic ? thresholds?.max_seller_price.value : row.max_seller_offer_for_target_fee)],
+    ["Required discount", percent(diagnostic ? thresholds?.seller_discount_pct.value : row.required_seller_discount_pct)],
   ];
   return <article className="command-card scanner-card">
     <div className="scanner-card-heading">
@@ -84,6 +89,15 @@ function OpportunityCard({ row, result, children }: { row: Deal; result: ScanRes
     <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {row.rehab_scenarios && <p className="scanner-muted">Rehab assumption · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
     {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
+    {diagnostic && <div>
+      <p><strong>{diagnostic.classification}</strong> · Target {usd(diagnostic.target)} · Shortfall {usd(diagnostic.criteria.net_income?.shortfall)}</p>
+      <details>
+        <summary>Path to Profitability</summary>
+        <p>Projected net {usd(diagnostic.criteria.net_income?.current)}. {diagnostic.next_action}</p>
+        <p className="scanner-muted">Resale evidence is provisional. Confirm condition and review listing flags before relying on any threshold.</p>
+        <OptimizationDetails diagnostic={diagnostic} />
+      </details>
+    </div>}
     <details>
       <summary>Comparable sales and deal costs · {row.sold_comp_count} comps</summary>
       {row.flags && <p>{row.flags}</p>}
@@ -219,18 +233,20 @@ export default function WholesaleScanner() {
               onChange={event => { const value = event.target.value; setMarket(current => ({ ...current, city: value })); }} /></label>
             <label className="wholesale-field"><span>State</span><input required disabled={busy} pattern="[A-Za-z]{2}" maxLength={2} value={state}
               onChange={event => { const value = event.target.value.toUpperCase(); setMarket(current => ({ ...current, state: value })); }} /></label>
-            <label className="wholesale-field"><span>{labels.max_price}</span><input required disabled={busy} type="number" min={1} max={100000000}
-              step="any" value={inputs.max_price} onChange={event => {
+            {primaryFinancialInputs.map(key => <label className="wholesale-field" key={key}><span>{labels[key]}</span>
+              <input required disabled={busy} type="number" min={key === "repair" ? 0 : 1} max={100000000}
+              step="any" value={inputs[key]} onChange={event => {
                 const value = Number(event.target.value);
-                setMarket(current => ({ ...current, inputs: { ...current.inputs, max_price: value } }));
-              }} /></label>
+                setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value } }));
+              }} /></label>)}
           </div>
           <p className="scanner-muted">Market coverage · Single family listings</p>
           <details className="wholesale-details"><summary>Screening assumptions</summary>
-            <div className="wholesale-fields">{(Object.keys(inputs) as (keyof ScannerAssumptions)[]).filter(key => key !== "max_price").map(key => {
+            <div className="wholesale-fields">{(Object.keys(inputs) as (keyof ScannerAssumptions)[])
+              .filter(key => !primaryFinancialInputs.some(primary => primary === key)).map(key => {
               const rate = key.endsWith("_rate") || key === "investor_margin";
               return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
-                <input required disabled={busy} type="number" min={key === "target_fee" ? 1 : 0} max={rate ? 99 : 100000000}
+                <input required disabled={busy} type="number" min={0} max={rate ? 99 : 100000000}
                   step="any" value={inputs[key]} onChange={event => {
                     const value = Number(event.target.value);
                     setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value } }));
@@ -270,6 +286,11 @@ export default function WholesaleScanner() {
         <div className="scanner-section-heading"><h2 id="scanner-results">Opportunities</h2><span>{visible.length} of {result.rows.length} shown</span></div>
         <div className="scanner-filter-grid">
           <label className="wholesale-field"><span>Search address</span><input type="search" value={filters.address} onChange={event => filter("address", event.target.value)} /></label>
+          <label className="wholesale-field"><span>Path to profitability</span>
+            <select value={filters.optimization ?? ""} onChange={event => filter("optimization", event.target.value)}>
+              <option value="">All paths</option>{optimizationFilters.map(path => <option key={path}>{path}</option>)}
+            </select>
+          </label>
           <label className="wholesale-field"><span>Deal category</span><select value={filters.category} onChange={event => filter("category", event.target.value)}>
             <option value="">All categories</option>{categories.map(category => <option key={category}>{category}</option>)}
           </select></label>

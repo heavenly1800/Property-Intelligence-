@@ -1,6 +1,7 @@
 export type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean };
 
 export type Deal = {
+  optimization?: Optimization;
   property_id?: string;
   address: string;
   property_type?: string | null;
@@ -133,6 +134,7 @@ export type Scenario = {
   seller_price: number | null;
   repair_override: number | null;
   holding_months: number | null;
+  holding_savings?: number;
 };
 
 export type Terms = {
@@ -204,6 +206,8 @@ export type SavedOpportunity = {
 };
 
 export type UnderwritingOutcome = {
+  optimization?: Optimization;
+  holding_savings_applied?: number;
   resale_value: number | null;
   negotiated_purchase_price: number;
   buyer_acquisition_price: number | null;
@@ -232,6 +236,43 @@ export type UnderwritingOutcome = {
   cash: Record<string, number | null>;
   warnings: string[];
 };
+
+export type Optimization = {
+  classification: string;
+  characteristics: string[];
+  flexibility: number | null;
+  next_action: string;
+  target: number;
+  criteria: Record<string, { status: string; current: number | null; threshold: number | null;
+    shortfall: number | null; shortfall_pct: number | null }>;
+  thresholds: Record<string, { status: string; value: number | null }> | null;
+};
+
+export function hypotheticalDraft(draft: UnderwritingDraft, result: UnderwritingResult,
+  adjustments: { discount: number; rehab: number; holding: number }): UnderwritingDraft {
+  const { discount, rehab, holding } = adjustments;
+  if (![discount, rehab, holding].every(value => Number.isFinite(value) && value >= 0) || discount >= 100) {
+    throw new Error("Enter nonnegative savings and a seller discount below 100%.");
+  }
+  const scenarios = { ...draft.scenarios };
+  for (const name of scenarioNames) {
+    const original = scenarios[name];
+    const outcome = result.scenarios[name];
+    const carry = Object.values(outcome.holding).reduce<number>((sum, value) => sum + (value ?? 0), 0);
+    if (rehab > outcome.rehab_cost || holding > carry) {
+      throw new Error("Savings must fit the modeled expense in every valuation scenario.");
+    }
+    const price = outcome.negotiated_purchase_price * (1 - discount / 100);
+    if (discount && price < .01) throw new Error("The resulting seller price must be at least one cent.");
+    scenarios[name] = {
+      ...original,
+      ...(discount ? { seller_price: price } : {}),
+      ...(rehab ? { repair_override: outcome.rehab_cost - rehab } : {}),
+      ...(holding ? { holding_savings: (outcome.holding_savings_applied ?? original.holding_savings ?? 0) + holding } : {}),
+    };
+  }
+  return { ...draft, scenarios };
+}
 
 export type UnderwritingResult = {
   scenarios: Record<ScenarioName, UnderwritingOutcome>;

@@ -7,6 +7,9 @@ export const marketSorts = {
   evidence: "Comparable evidence",
   asking: "Asking price, low to high",
   discount: "Required discount, low to high",
+  optimization_discount: "Target-compliant discount",
+  shortfall: "Income shortfall, smallest first",
+  flexibility: "Financial flexibility",
   days: "Days on market, longest first",
   risk: "Verification flags first",
   address: "Address A–Z",
@@ -24,6 +27,7 @@ export const categories = [
 
 export type MarketFilters = {
   category: string; address: string; evidence: string; risk: string; sort: MarketSort;
+  optimization?: string;
 };
 
 export const defaultFilters: MarketFilters = { category: "", address: "", evidence: "", risk: "", sort: "ranked" };
@@ -48,6 +52,8 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters) {
     (!query || row.address.toLowerCase().includes(query)) &&
     (!filters.category || row.category === filters.category) &&
     (!filters.evidence || evidenceQuality(row) === filters.evidence) &&
+    (!filters.optimization || row.optimization?.classification === filters.optimization ||
+      row.optimization?.characteristics.includes(filters.optimization)) &&
     (!filters.risk || reviewFlag(row) === (filters.risk === "review")),
   );
   if (filters.sort === "ranked") return filtered;
@@ -61,6 +67,15 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters) {
   return filtered.sort((a, b) => {
     if (sort === "address") return a.address.localeCompare(b.address, "en", { numeric: true, sensitivity: "base" });
     if (sort === "risk") return Number(reviewFlag(b)) - Number(reviewFlag(a));
+    if (sort === "shortfall" || sort === "flexibility" || sort === "optimization_discount") {
+      const risk = Number(reviewFlag(a)) - Number(reviewFlag(b));
+      if (risk) return risk;
+      if (sort === "shortfall") return compareNumber(a.optimization?.criteria.net_income?.shortfall,
+        b.optimization?.criteria.net_income?.shortfall, false);
+      if (sort === "flexibility") return compareNumber(a.optimization?.flexibility, b.optimization?.flexibility, true);
+      return compareNumber(a.optimization ? a.optimization.thresholds?.seller_discount_pct.value : a.required_seller_discount_pct,
+        b.optimization ? b.optimization.thresholds?.seller_discount_pct.value : b.required_seller_discount_pct, false);
+    }
     const [key, descending] = numericSort[sort];
     return compareNumber(a[key], b[key], descending);
   });

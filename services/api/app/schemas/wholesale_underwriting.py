@@ -56,6 +56,7 @@ class UnderwritingCase(BaseModel):
     seller_price: Amount | None = None
     repair_override: Amount | None = None
     holding_months: Months | None = None
+    holding_savings: Amount = 0
 
 
 class UnderwritingScenarios(BaseModel):

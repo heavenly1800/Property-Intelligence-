@@ -57,7 +57,7 @@ const rates = new Set<keyof Terms>([
 export function UnderwritingControls({ draft, setDraft, restore }: {
   draft: UnderwritingDraft; setDraft: DraftSetter; restore: () => void;
 }) {
-  function updateCase(name: ScenarioName, field: "resale_value" | "seller_price" | "repair_override" | "holding_months", value: number | null) {
+  function updateCase(name: ScenarioName, field: "resale_value" | "seller_price" | "repair_override" | "holding_months" | "holding_savings", value: number | null) {
     setDraft(current => ({
       ...current,
       scenarios: { ...current.scenarios, [name]: { ...current.scenarios[name], [field]: value,
@@ -100,6 +100,8 @@ export function UnderwritingControls({ draft, setDraft, restore }: {
               onChange={value => updateCase(name, "repair_override", value)} placeholder="Use selected rehab scenario" />
             <NumberField label="Holding (months)" value={entry.holding_months} min={1} max={120} step={1}
               onChange={value => updateCase(name, "holding_months", value)} placeholder={String(draft.terms.holding_months)} />
+            <NumberField label="Hypothetical holding savings ($)" value={entry.holding_savings ?? 0}
+              onChange={value => updateCase(name, "holding_savings", value ?? 0)} />
           </details>
         </fieldset>;
       })}
