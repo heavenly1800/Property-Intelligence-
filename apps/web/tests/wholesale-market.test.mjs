@@ -50,6 +50,20 @@ test("filters combine evidence, address, deal classification, and verification f
   assert.deepEqual(selectOpportunities(deals, { ...defaultFilters, evidence: "strong", risk: "review" }), []);
 });
 
+test("optimization filters and sorts preserve risk flags and paginate a large market", () => {
+  const rows = Array.from({ length: 410 }, (_, index) => ({
+    ...deals[index === 409 ? 1 : 0], property_id: String(index),
+    optimization: { classification: "Near target", characteristics: ["Potentially salvageable"],
+      flexibility: index, criteria: { net_income: { shortfall: 410 - index } } },
+  }));
+  const filtered = selectOpportunities(rows, { ...defaultFilters, optimization: "Potentially salvageable", sort: "shortfall" });
+  assert.equal(filtered.length, 410);
+  assert.equal(filtered[0].property_id, "408");
+  assert.equal(filtered.at(-1).property_id, "409");
+  assert.equal(resultPage(filtered, 0).items.length, 12);
+  assert.equal(rows[0].property_id, "0");
+});
+
 test("summary counts come from the entire scan and budget", () => {
   assert.deepEqual(summarizeMarket(snapshot), { retrieved: 11, screened: 5, sufficient: 4, meetsTarget: 1,
     verification: 1, negotiation: 1, notViable: 1, remaining: 34 });

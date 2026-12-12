@@ -1,4 +1,5 @@
 import unittest
+from time import perf_counter
 from unittest.mock import Mock, patch
 
 from fastapi import FastAPI, HTTPException
@@ -7,7 +8,9 @@ from pydantic import ValidationError
 
 from app.routers import wholesale_rentcast, wholesale_scanner_router
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
-from app.services.wholesale_underwriting_service import analyze_wholesale
+from app.routers.wholesale_engine import apply_underwriting, rank_rows
+from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTerms
+from app.services.wholesale_underwriting_service import analyze_wholesale, solve_case
 from test_wholesale_valuation_v4 import analyze, listing, sale
 
 
@@ -33,6 +36,89 @@ DETAILED = {
 
 
 class WholesaleUnderwritingTest(unittest.TestCase):
+    def test_optimization_classes_and_missing_evidence(self):
+        terms = UnderwritingTerms()
+        case = UnderwritingCase(resale_value=200_000)
+        result = solve_case(120_000, case, terms, 35_000)
+        limit = result["optimization"]["thresholds"]["max_seller_price"]["value"]
+        at_price = lambda price: solve_case(120_000, case.model_copy(update={"seller_price": price}), terms, 35_000)["optimization"]
+        self.assertEqual(at_price(limit)["classification"], "Target achieved provisionally")
+        self.assertEqual(at_price(limit + .001)["criteria"]["net_income"]["status"], "violated")
+        self.assertEqual(at_price(limit + 500)["classification"], "Near target")
+        self.assertAlmostEqual(at_price(limit + 500)["criteria"]["net_income"]["shortfall"], 500)
+        self.assertIn("Significant restructuring", at_price(190_000)["classification"])
+        missing = solve_case(120_000, UnderwritingCase(), terms, 35_000)["optimization"]
+        self.assertEqual(missing["classification"], "Insufficient data")
+        self.assertIsNone(missing["thresholds"])
+        self.assertEqual(missing["criteria"]["net_income"]["status"], "unavailable")
+
+    def test_detailed_thresholds_reconcile_with_financing_and_margin(self):
+        terms = UnderwritingTerms(**DETAILED)
+        case = UnderwritingCase(resale_value=200_000)
+        original = solve_case(120_000, case, terms, 20_000)
+        diagnostic = original["optimization"]
+        threshold = lambda key: diagnostic["thresholds"][key]["value"]
+        self.assertEqual(diagnostic["criteria"]["net_income"]["status"], "satisfied")
+        self.assertEqual(diagnostic["criteria"]["investor_profit"]["status"], "violated")
+        self.assertEqual(diagnostic["thresholds"]["income_only_seller_price"]["status"], "not_applicable")
+        for changes, repair in [
+            ({"seller_price": threshold("max_seller_price")}, 20_000),
+            ({"resale_value": threshold("min_resale")}, 20_000),
+            ({}, threshold("max_rehab")),
+        ]:
+            adjusted = solve_case(120_000, case.model_copy(update=changes), terms, repair)
+            self.assertAlmostEqual(adjusted["investor_net_profit"], adjusted["investor_required_profit"])
+            self.assertEqual(adjusted["optimization"]["classification"], "Target achieved provisionally")
+        insufficient = solve_case(120_000, case.model_copy(update={"seller_price": 115_000}), terms, 20_000)
+        self.assertEqual(insufficient["optimization"]["criteria"]["investor_profit"]["status"], "violated")
+
+    def test_combined_savings_and_holding_thresholds(self):
+        terms = UnderwritingTerms(assignment_fee=11_500)
+        case = UnderwritingCase(resale_value=200_000, seller_price=105_000)
+        original = solve_case(120_000, case, terms, 30_000)
+        thresholds = original["optimization"]["thresholds"]
+        holding = thresholds["holding_savings"]["value"]
+        self.assertGreater(holding, 0)
+        self.assertAlmostEqual(thresholds["rehab_savings"]["value"], holding)
+        self.assertAlmostEqual(thresholds["combined_expense_savings"]["value"], holding)
+        for savings, repair in [(holding, 30_000), (0, 30_000 - holding), (holding / 2, 30_000 - holding / 2)]:
+            adjusted = solve_case(120_000, case.model_copy(update={"holding_savings": savings}), terms, repair)
+            self.assertAlmostEqual(adjusted["investor_net_profit"], adjusted["investor_required_profit"])
+        self.assertEqual(original["resale_value"], 200_000)
+        self.assertEqual(solve_case(120_000, case.model_copy(update={"holding_savings": 30_000}), terms, 30_000)
+                         ["holding"]["bundled_holding_and_financing"], 0)
+
+    def test_impossible_thresholds_and_valuation_divergence(self):
+        terms = UnderwritingTerms(assignment_fee=1_000)
+        fixed = solve_case(120_000, UnderwritingCase(resale_value=200_000), terms, 35_000)
+        for key in ("max_seller_price", "max_rehab", "max_holding", "min_resale"):
+            self.assertEqual(fixed["optimization"]["thresholds"][key], {"status": "impossible", "value": None})
+        impossible = solve_case(120_000, UnderwritingCase(resale_value=100), UnderwritingTerms(), 35_000)
+        self.assertEqual(impossible["optimization"]["thresholds"]["seller_reduction"]["status"], "impossible")
+        results = analyze_wholesale(inputs())["scenarios"]
+        self.assertGreater(results["optimistic"]["optimization"]["thresholds"]["max_seller_price"]["value"],
+                           results["conservative"]["optimization"]["thresholds"]["max_seller_price"]["value"])
+        with self.assertRaises(ValidationError):
+            UnderwritingCase(holding_savings=float("nan"))
+
+    def test_optimization_batch_preserves_flagged_ranking(self):
+        source = analyze([listing()], [sale(index, 280_000) for index in range(1, 6)])[0][0]
+        rows = [dict(source, asking_price=100_000 + index * 100) for index in range(410)]
+        flagged = rows[-1]
+        flagged.update(asking_price=1, listing_anomalies=["extreme asking price"])
+        started = perf_counter()
+        for row in rows:
+            apply_underwriting(row, 35_000, UnderwritingTerms())
+        rank_rows(rows, 10_000)
+        elapsed = perf_counter() - started
+        print(f"\n410-row underwriting and ranking: {elapsed:.3f}s")
+        self.assertEqual(len(rows), 410)
+        self.assertTrue(all(row["optimization"]["classification"] for row in rows))
+        self.assertNotEqual(rows[0]["asking_price"], 1)
+        self.assertEqual(flagged["category"], "Verification required")
+        self.assertIn("extreme asking price", flagged["listing_anomalies"])
+        self.assertLess(elapsed, 5)
+
     def test_detailed_acquisition_holding_financing_disposition_and_return(self):
         central = {"seller_price": 110_000, "repair_override": 20_000}
         result = analyze_wholesale(inputs(terms=DETAILED, cases={"central": central}))["scenarios"]["central"]

@@ -3,7 +3,7 @@ import test from "node:test";
 import { matchPath } from "react-router-dom";
 import {
   analysisPath, analysisPattern, initialDraft, restoreMarketValues, scanAssumptions, scannerDefaults,
-  selectedComparables, selectedDeal,
+  selectedComparables, selectedDeal, hypotheticalDraft, scenarioNames, optimizationShortfall, optimizationThreshold,
 } from "../src/pages/wholesaleAnalysisModel.ts";
 
 const first = {
@@ -29,6 +29,33 @@ test("property route resolves a stable identity and keeps snapshots separate fro
   assert.equal(selectedDeal(result, "another-market"), undefined);
   assert.ok(analysisPath("private label").endsWith("/private%20label"));
   assert.ok(!analysisPath(second.property_id).includes("Shared"));
+});
+
+test("optimization displays round down ceilings and round up requirements", () => {
+  assert.equal(optimizationThreshold("max_seller_price", 123456.789), "$123,456.78");
+  assert.equal(optimizationThreshold("min_resale", 123456.781), "$123,456.79");
+  assert.equal(optimizationThreshold("seller_discount_pct", 15.001), "15.01%");
+  assert.equal(optimizationThreshold("seller_discount_pct", 0), "0%");
+  assert.equal(optimizationThreshold("seller_reduction", 0), "$0.00");
+  assert.equal(optimizationShortfall(.001), "< $0.01");
+});
+
+test("hypothetical adjustments preserve the baseline and compose once when explicitly applied", () => {
+  const draft = initialDraft(first, scanAssumptions(scannerDefaults));
+  const baseline = structuredClone(draft);
+  const output = { scenarios: Object.fromEntries(scenarioNames.map(name => [name, {
+    negotiated_purchase_price: 120_000, rehab_cost: 25_000, holding: { operating: 9_000 }, holding_savings_applied: 0,
+  }])) };
+  const preview = hypotheticalDraft(draft, output, { discount: 10, rehab: 3_000, holding: 2_000 });
+  assert.deepEqual(draft, baseline);
+  for (const item of Object.values(preview.scenarios)) {
+    assert.equal(item.seller_price, 108_000);
+    assert.equal(item.repair_override, 22_000);
+    assert.equal(item.holding_savings, 2_000);
+  }
+  assert.deepEqual(hypotheticalDraft(draft, output, { discount: 0, rehab: 0, holding: 0 }), baseline);
+  assert.throws(() => hypotheticalDraft(draft, output, { discount: 100, rehab: 0, holding: 0 }));
+  assert.throws(() => hypotheticalDraft(draft, output, { discount: 0, rehab: 0, holding: 10_000 }));
 });
 
 test("legacy comparables can match a unique address and ambiguous addresses are never reused", () => {

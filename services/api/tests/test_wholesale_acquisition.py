@@ -117,7 +117,8 @@ class WholesaleAcquisitionTest(unittest.TestCase):
         row, _ = wholesale_engine.analyze([self.subject], self.cache["properties"]["payload"], self.request().assumptions)
         baseline = service.initial_underwriting(row[0], self.request().assumptions)
         original = {"version": 2, "original_underwriting": service.snapshot(baseline)}
-        central = baseline.scenarios.central.model_copy(update={"valuation_basis": "manual_assumption", "resale_value": 230_000})
+        central = baseline.scenarios.central.model_copy(update={"valuation_basis": "manual_assumption",
+                                                                "resale_value": 230_000, "holding_savings": 500})
         draft = baseline.model_copy(update={"scenarios": baseline.scenarios.model_copy(update={"central": central})})
         request = UpdateOpportunityInput(expected_version=2, underwriting=draft, checklist=[REVIEW_ITEM])
         with patch.object(WholesaleOpportunityRepository, "get", return_value=original) as get, \
@@ -127,6 +128,8 @@ class WholesaleAcquisitionTest(unittest.TestCase):
             self.assertEqual(update.call_args.args[:4], ("org-a", "member-a", "P", 2))
             changes, checklist = update.call_args.args[4:]
             self.assertEqual(changes["results"]["scenarios"]["central"]["resale_value"], 230_000)
+            self.assertEqual(changes["results"]["scenarios"]["central"]["holding_savings_applied"], 500)
+            self.assertEqual(original["original_underwriting"]["assumptions"]["scenarios"]["central"]["holding_savings"], 0)
             self.assertEqual(checklist, [REVIEW_ITEM])
             self.assertNotIn("original_underwriting", changes)
             with self.assertRaises(HTTPException) as conflict:

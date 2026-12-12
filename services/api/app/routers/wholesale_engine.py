@@ -227,6 +227,7 @@ def apply_underwriting(row, rehab_allowance, terms):
     )
     row.update(dict.fromkeys(outputs))
     if row["market_value_proxy"] is None:
+        row["optimization"] = solve_case(row["asking_price"], UnderwritingCase(), terms, rehab["central"])["optimization"]
         return
 
     asking = row["asking_price"]
@@ -238,6 +239,7 @@ def apply_underwriting(row, rehab_allowance, terms):
     conservative, central, optimistic = (cases[name] for name in ("conservative", "central", "optimistic"))
     margin = central["net_at_buyer_ceiling_margin_pct"]
     row.update(
+        optimization=central["optimization"],
         buyer_purchase_closing_estimate=round(central["buyer_closing_at_ceiling"]),
         buyer_resale_cost_estimate=round(central["disposition"]["bundled_disposition"]),
         buyer_max_price_proxy=round(central["buyer_ceiling"]),
