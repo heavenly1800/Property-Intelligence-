@@ -1,11 +1,12 @@
 import asyncio,unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 from fastapi import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 from fastapi.testclient import TestClient
+from postgrest.exceptions import APIError
 from app.main import app
 from app.routers.auth import router as auth_router
 from app.core import auth
@@ -30,6 +31,7 @@ class FakeSupabase:
  def __init__(self,data,user="u1"):self.data=data;self.auth=SimpleNamespace(get_user=lambda token:SimpleNamespace(user=SimpleNamespace(id=user)))
  def table(self,name):return Query(self.data.get(name,[]))
 class AuthTest(unittest.TestCase):
+ NIL_ORGANIZATION="00000000-0000-0000-0000-000000000000"
  def with_context(self,role,fn):
   token=auth._context.set(RequestContext("u","o",role,"m"))
   try:return fn()
@@ -47,6 +49,61 @@ class AuthTest(unittest.TestCase):
  def test_bootstrap_route_is_registered_at_reported_path(self):
   routes={(route.path,method) for route in auth_router.routes for method in getattr(route,"methods",set())}
   self.assertIn(("/auth/bootstrap-organization","POST"),routes);self.assertNotIn(("/auth/organizations","POST"),routes)
+ def test_account_organization_routes_ignore_stale_workspace_selection(self):
+  for method,path in (("GET","/auth/organizations"),("POST","/auth/bootstrap-organization")):
+   request=Request({"type":"http","method":method,"path":path,"headers":[(b"authorization",b"Bearer valid"),(b"x-organization-id",b"stale")],"client":("127.0.0.1",1)})
+   async def downstream(_):
+    self.assertEqual(auth.context().user_id,"u1")
+    self.assertIsNone(auth.context().organization_id)
+    return Response(status_code=204)
+   with patch.object(auth,"service_supabase",FakeSupabase({})),patch.object(auth,"set_request_client",return_value=object()) as set_client,patch.object(auth,"reset_request_client"):
+    response=asyncio.run(auth.auth_middleware(request,downstream))
+   self.assertEqual(response.status_code,204)
+   set_client.assert_called_once_with("valid",None)
+ def test_organization_endpoint_returns_active_nil_workspace_for_signed_in_user(self):
+  row={"organization_id":self.NIL_ORGANIZATION,"user_id":"u1","status":"active","role":"owner",
+       "organizations":{"organization_id":self.NIL_ORGANIZATION,"name":"Workspace"}}
+  query=Mock()
+  query.select.return_value=query
+  query.eq.return_value=query
+  query.execute.return_value=SimpleNamespace(data=[row])
+  database=Mock()
+  database.table.return_value=query
+  with patch.object(auth,"service_supabase",FakeSupabase({})),patch.object(auth,"set_request_client",return_value=object()),patch.object(auth,"reset_request_client"),patch("app.services.organization_service.service_supabase",database):
+   response=TestClient(app,client=("127.0.0.1",50000)).get("/auth/organizations",headers={"Authorization":"Bearer valid","X-Organization-ID":"stale"})
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.json(),[row])
+  database.table.assert_called_once_with("organization_members")
+  self.assertEqual(query.eq.call_args_list,[call("user_id","u1"),call("status","active")])
+ def test_nil_workspace_selection_requires_active_membership(self):
+  organization_id=self.NIL_ORGANIZATION
+  def request():
+   return Request({"type":"http","method":"GET","path":"/properties/","headers":[(b"authorization",b"Bearer valid"),(b"x-organization-id",organization_id.encode())],"client":("127.0.0.1",1)})
+  async def downstream(_):
+   self.assertEqual(auth.require_selected_organization(organization_id).role,"owner")
+   with self.assertRaises(HTTPException):
+    auth.require_selected_organization("00000000-0000-0000-0000-000000000001")
+   return Response(status_code=204)
+  for rows,expected in (([{"membership_id":"m","role":"owner"}],204),([],403)):
+   query=Mock()
+   query.select.return_value=query
+   query.eq.return_value=query
+   query.execute.return_value=SimpleNamespace(data=rows)
+   database=FakeSupabase({})
+   with patch.object(database,"table",return_value=query),patch.object(auth,"service_supabase",database),patch.object(auth,"set_request_client",return_value=object()),patch.object(auth,"reset_request_client"):
+    response=asyncio.run(auth.auth_middleware(request(),downstream))
+   self.assertEqual(response.status_code,expected)
+   self.assertEqual(query.eq.call_args_list,[call("organization_id",organization_id),call("user_id","u1"),call("status","active")])
+ def test_bootstrap_failure_logs_only_safe_database_diagnostics(self):
+  error=APIError({"code":"23505","message":"private organization value","details":"private SQL data","hint":None})
+  with patch.object(OrganizationService,"bootstrap",side_effect=error),self.assertLogs("property_intelligence",level="ERROR") as captured:
+   response=TestClient(app).post("/auth/bootstrap-organization",json={"name":"Test workspace","slug":"test-workspace"},headers={"X-Request-ID":"bootstrap-test"})
+  self.assertEqual(response.status_code,500)
+  self.assertEqual(response.json()["request_id"],"bootstrap-test")
+  line=" ".join(captured.output)
+  self.assertIn('"database_code":"23505"',line)
+  self.assertIn('"request_id":"bootstrap-test"',line)
+  self.assertNotIn("private",line)
  def test_inactive_membership_and_cross_org_are_403(self):
   request=Request({"type":"http","method":"GET","path":"/properties/","raw_path":b"/properties/","query_string":b"","headers":[(b"authorization",b"Bearer valid"),(b"x-organization-id",b"other-org")],"client":("127.0.0.1",1),"server":("test",80),"scheme":"http"})
   with patch.object(auth,"service_supabase",FakeSupabase({"organization_members":[]})):response=asyncio.run(auth.auth_middleware(request,lambda r:None))

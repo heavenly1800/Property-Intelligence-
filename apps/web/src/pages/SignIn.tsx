@@ -2,6 +2,7 @@ import {useState} from "react";
 import {Navigate,useSearchParams} from "react-router-dom";
 import {useAuth} from "../context/AuthContext";
 import {requestPasswordReset} from "../services/authService";
+import "../components/auth/auth-screen.css";
 
 export default function SignIn(){
   const {session,signIn}=useAuth();
@@ -19,13 +20,15 @@ export default function SignIn(){
     catch(error){setMessage(error instanceof Error?error.message:"Sign-in failed.")}
     finally{setBusy(false)}
   };
-  return <main style={{maxWidth:420,margin:"80px auto",padding:24}}>
+  return <main className="auth-screen"><section className="auth-card">
     <h1>Sign in</h1>
     <p>Access your organization’s property workspace.</p>
-    <label>Email<input type="email" value={email} onChange={event=>setEmail(event.target.value)}/></label>
-    <label>Password<input type="password" value={password} onChange={event=>setPassword(event.target.value)}/></label>
-    <button disabled={busy||!email||!password} onClick={()=>void submit()}>{busy?"Signing in…":"Sign in"}</button>
-    <button disabled={!email} onClick={()=>void requestPasswordReset(email).then(()=>setMessage("Password reset instructions requested."),error=>setMessage(error.message))}>Reset password</button>
-    {message&&<p>{message}</p>}
-  </main>;
+    <form className="auth-form" onSubmit={event=>{event.preventDefault();void submit()}}>
+      <label className="auth-field">Email<input type="email" autoComplete="username" required value={email} onChange={event=>setEmail(event.target.value)}/></label>
+      <label className="auth-field">Password<input type="password" autoComplete="current-password" required value={password} onChange={event=>setPassword(event.target.value)}/></label>
+      <button disabled={busy||!email||!password}>{busy?"Signing in…":"Sign in"}</button>
+      <button type="button" className="auth-secondary" disabled={!email} onClick={()=>void requestPasswordReset(email).then(()=>setMessage("Password reset instructions requested."),error=>setMessage(error.message))}>Reset password</button>
+    </form>
+    {message&&<p role="status">{message}</p>}
+  </section></main>;
 }

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from postgrest.exceptions import APIError
 from app.core.settings import get_settings
 
 logger = logging.getLogger("property_intelligence")
@@ -32,7 +33,18 @@ async def deployment_middleware(request: Request, call_next):
     try:
         response = await call_next(request)
     except Exception as exc:
-        logger.exception("Unhandled request exception", extra={"exception_category": type(exc).__name__})
+        if request.url.path in {"/auth/organizations", "/auth/bootstrap-organization"}:
+            record = {
+                "event": "organization_request_failed",
+                "request_id": request.state.request_id,
+                "path": request.url.path,
+                "exception_category": type(exc).__name__,
+            }
+            if isinstance(exc, APIError) and re.fullmatch(r"(?:[0-9A-Z]{5}|PGRST[0-9]{3})", exc.code or ""):
+                record["database_code"] = exc.code
+            logger.error(json.dumps(record, separators=(",", ":")))
+        else:
+            logger.exception("Unhandled request exception", extra={"exception_category": type(exc).__name__})
         response = JSONResponse(error_body(request, 500, "internal_error", "An unexpected error occurred."), status_code=500)
     response.headers["X-Request-ID"] = request.state.request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
