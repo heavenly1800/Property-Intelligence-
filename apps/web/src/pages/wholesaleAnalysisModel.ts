@@ -1,6 +1,10 @@
+import type { AcquisitionEvidence, ResearchDraft } from "./wholesaleAcquisitionModel.ts";
+
 export type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean };
 
 export type Deal = {
+  acquisition_evidence?: AcquisitionEvidence;
+  downside_target_met?: boolean;
   optimization?: Optimization;
   property_id?: string;
   address: string;
@@ -189,7 +193,7 @@ export type UnderwritingDraft = {
   repair_scope: RepairScope | null;
 };
 
-export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[] };
+export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[]; research?: ResearchDraft };
 
 export type SaveOutcome = { property_id: string; created: boolean; has_analysis: boolean };
 

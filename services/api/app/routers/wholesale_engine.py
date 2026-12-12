@@ -18,10 +18,10 @@ from app.routers.wholesale_valuation_v4 import (
 )
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTerms
 from app.services.wholesale_underwriting_service import bundled_rehab, solve_case
+from app.services.wholesale_listing_evidence import listing_evidence
 
 NEIGHBORHOOD_RADII = (0.5, 1, 2, MAX_DISTANCE_MILES)
 MAX_COMPARABLES = 8
-LISTING_RISK_TERMS = ("auction", "starting bid", "fire damage", "condemned", "cash only", "land only", "tear down")
 CATEGORY_ORDER = (
     "Meets target provisionally",
     "Positive but below target",
@@ -240,6 +240,7 @@ def apply_underwriting(row, rehab_allowance, terms):
     margin = central["net_at_buyer_ceiling_margin_pct"]
     row.update(
         optimization=central["optimization"],
+        downside_target_met=conservative["optimization"]["classification"] == "Target achieved provisionally",
         buyer_purchase_closing_estimate=round(central["buyer_closing_at_ceiling"]),
         buyer_resale_cost_estimate=round(central["disposition"]["bundled_disposition"]),
         buyer_max_price_proxy=round(central["buyer_ceiling"]),
@@ -334,9 +335,9 @@ def analyze(listings, sales, a, *, today=None):
             for distance, sale in matches
         ], sqft)
         market_value = valuation["base"]
-        anomalies = [f"listing text: {term}" for term in LISTING_RISK_TERMS if term in subject["remarks"]]
-        if price < 20_000 or (market_value is not None and price < 0.25 * market_value):
-            anomalies.insert(0, "extreme asking price; verify auction/title/listing")
+        acquisition_evidence, anomalies = listing_evidence(
+            listing, price=price, market_value=market_value, days_on_market=subject["days_on_market"],
+        )
         missing = [label for key, label in MISSING_FIELD_LABELS.items() if subject[key] is None or subject[key] == ""]
         flags = anomalies + [f"{label} unavailable" for label in missing]
         if excluded_grouped:
@@ -381,6 +382,7 @@ def analyze(listings, sales, a, *, today=None):
             "excluded_comparables": [comparable_record(address, property_id, distance, sale, None, reason)
                                      for distance, sale, reason in exclusions],
             "listing_anomalies": anomalies,
+            "acquisition_evidence": acquisition_evidence,
             "missing_listing_fields": missing,
             "flags": "; ".join(flags),
             "listing_search_url": "https://www.google.com/search?" + urlencode({"q": address + " real estate listing"}),

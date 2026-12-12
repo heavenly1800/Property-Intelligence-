@@ -37,10 +37,23 @@ async def complete_task(property_id:str,task_id:str): return required(CrmService
 @router.post("/properties/{property_id}/tasks/{task_id}/reopen")
 async def reopen_task(property_id:str,task_id:str): return required(CrmService.complete_task(property_id,task_id,False))
 
+def require_note_property(property_id: str, permission: str) -> None:
+    actor = require_permission(permission)
+    property_row = PropertyRepository.get(property_id)
+    if not property_row or property_row.get("organization_id") != actor.organization_id:
+        raise HTTPException(404, "Property was not found.")
+
+
 @router.get("/properties/{property_id}/notes")
-async def notes(property_id:str): return CrmRepository.list("notes",property_id)
+async def notes(property_id: str):
+    require_note_property(property_id, "crm.read")
+    return CrmRepository.list("notes", property_id)
+
+
 @router.post("/properties/{property_id}/notes")
-async def create_note(property_id:str,request:NoteInput): return CrmService.create("notes",property_id,request.model_dump())
+async def create_note(property_id: str, request: NoteInput):
+    require_note_property(property_id, "crm.manage")
+    return CrmService.create("notes", property_id, request.model_dump())
 @router.patch("/properties/{property_id}/notes/{note_id}")
 async def update_note(property_id:str,note_id:str,request:NotePatch): return required(CrmService.update("notes",property_id,note_id,request.model_dump(exclude_unset=True)))
 @router.delete("/properties/{property_id}/notes/{note_id}")

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { crmPropertyPath, savedAnalysisPath } from "./wholesaleAnalysisModel";
 import type { Deal, SaveOutcome, ScannerAssumptions, ScanResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
+import { researchNote } from "./wholesaleAcquisitionModel";
 
 export default function SaveWholesaleOpportunity({ row, market, assumptions, notes, saved, onSaved }: {
   row: Deal;
@@ -14,10 +15,14 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
 }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
+  const [includeResearch, setIncludeResearch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const panel = useId();
   const available = row.property_id && market.city && market.state;
+  const findings = researchNote(notes?.research ?? {});
+  const combinedNote = [includeResearch ? findings : "", note.trim()].filter(Boolean).join("\n\n");
+  const noteTooLong = combinedNote.length > 4000;
   if (!available) return null;
 
   if (saved) return <div className="wholesale-save-result">
@@ -28,13 +33,14 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
   </div>;
 
   async function save() {
+    if (busy || noteTooLong) return;
     setBusy(true);
     setError("");
     try {
       const outcome = await api.post<SaveOutcome>("/wholesale-scanner/opportunities", {
         scanner_id: row.property_id, city: market.city, state: market.state,
         screened_at: market.screened_at, assumptions,
-        underwriting: notes?.draft, checklist: notes?.checked ?? [], note,
+        underwriting: notes?.draft, checklist: notes?.checked ?? [], note: combinedNote,
       });
       onSaved(outcome);
       setOpen(false);
@@ -52,8 +58,11 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
       <label className="wholesale-field"><span>Acquisition note (optional)</span>
         <textarea value={note} maxLength={4000} disabled={busy} onChange={event => setNote(event.target.value)} rows={3} />
       </label>
+      {findings && <label><input type="checkbox" checked={includeResearch} disabled={busy}
+        onChange={event => setIncludeResearch(event.target.checked)} /> Include due diligence findings</label>}
+      {noteTooLong && <p role="alert">The combined note must be 4,000 characters or less.</p>}
       <div className="wholesale-actions">
-        <button className="wholesale-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Confirm save"}</button>
+        <button className="wholesale-button" type="submit" disabled={busy || noteTooLong}>{busy ? "Saving…" : "Confirm save"}</button>
         <button className="wholesale-button" type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       </div>
       {error && <p role="alert" className="wholesale-warning">{error}</p>}

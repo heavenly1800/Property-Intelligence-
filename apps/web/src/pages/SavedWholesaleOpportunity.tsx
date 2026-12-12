@@ -43,7 +43,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
         expected_version: record.version, underwriting: submitted.draft, checklist: submitted.checked,
       });
       setRecord(response);
-      setNotes(current => current === submitted ? notesFrom(response) : current);
+      setNotes(current => current === submitted ? { ...notesFrom(response), research: current.research } : current);
       setMessage("Underwriting and checklist saved.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Underwriting could not be saved.");
@@ -63,7 +63,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
 
   return <WholesalePropertyAnalysis row={market.row} market={market} comps={market.comparables}
     assumptions={market.underwriting_inputs ?? scanAssumptions(scannerDefaults)} notes={notes}
-    updateNotes={update => setNotes(update)} stored={record.current_underwriting} editable={editable}
+    updateNotes={update => setNotes(update)} stored={record.current_underwriting} editable={editable} crmPropertyId={propertyId}
     actions={<>
       <div className="wholesale-actions">
         <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>

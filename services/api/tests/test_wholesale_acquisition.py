@@ -159,6 +159,38 @@ class WholesaleAcquisitionTest(unittest.TestCase):
             self.assertEqual(client.get("/wholesale-scanner/opportunities/P").status_code, 200)
             save.assert_not_called()
 
+    def test_research_note_read_and_write_require_permission_and_matching_organization(self):
+        app = FastAPI()
+        app.include_router(crm.router)
+        client = TestClient(app)
+        actor = SimpleNamespace(organization_id="org-b", can_write=False)
+
+        def permission(name):
+            if name == "crm.manage" and not actor.can_write:
+                raise HTTPException(403, "CRM management required")
+            return actor
+
+        path = "/properties/P/notes"
+        note = {"body": "Acquisition due diligence\nFull purchase price | Unverified"}
+        with patch.object(crm, "require_permission", side_effect=permission) as permissions, \
+                patch.object(crm.PropertyRepository, "get", return_value={"organization_id": "org-a"}), \
+                patch.object(crm.CrmRepository, "list", return_value=[]) as list_notes, \
+                patch.object(crm.CrmService, "create", return_value={"note_id": "fixture"}) as create_note:
+            self.assertEqual(client.get(path).status_code, 404)
+            self.assertEqual(client.post(path, json=note).status_code, 403)
+            actor.can_write = True
+            self.assertEqual(client.post(path, json=note).status_code, 404)
+            list_notes.assert_not_called()
+            create_note.assert_not_called()
+            actor.organization_id = "org-a"
+            self.assertEqual(client.get(path).status_code, 200)
+            self.assertEqual(client.post(path, json=note).status_code, 200)
+            list_notes.assert_called_once_with("notes", "P")
+            self.assertEqual(create_note.call_args.args[:2], ("notes", "P"))
+            self.assertEqual(create_note.call_args.args[2]["body"], note["body"])
+            self.assertEqual([call.args[0] for call in permissions.call_args_list],
+                             ["crm.read", "crm.manage", "crm.manage", "crm.read", "crm.manage"])
+
     def test_validation_rejects_client_results_unknown_checklist_and_live_flag(self):
         app = FastAPI()
         app.include_router(wholesale_scanner_router.router)

@@ -1,0 +1,153 @@
+import type { Deal } from "./wholesaleAnalysisModel.ts";
+
+export const exclusionOptions = {
+  reo: "Bank-owned / REO",
+  foreclosure: "Completed foreclosure",
+  auction: "Auction",
+  sheriff: "Sheriff’s sale",
+  tax: "Tax sale",
+  short_sale: "Short sale",
+  fractional: "Partial or fractional ownership",
+  property_type: "Incompatible property type",
+} as const;
+
+export type Exclusion = keyof typeof exclusionOptions;
+export const defaultExclusions = Object.keys(exclusionOptions) as Exclusion[];
+export type AcquisitionView = "recommended" | "verification" | "excluded" | "research" | "all";
+export const acquisitionViews: Record<AcquisitionView, string> = {
+  recommended: "Recommended acquisitions",
+  verification: "Verification required",
+  excluded: "Excluded / incompatible",
+  research: "Financial restructuring",
+  all: "All screened listings",
+};
+
+export type AcquisitionEvidence = {
+  transactions: Array<{ kind: string; source: string; observation: string;
+    certainty: "reported" | "explicit" | "negated" | "uncertain" }>;
+  price_warnings: string[];
+  indicators: Array<{kind: string; source: string; observation: string}>;
+  remarks_available: boolean;
+  price_history_available: boolean;
+  listing_status: string;
+  listing_source: string | null;
+};
+
+const kindNames: Record<string, string> = {
+  ...exclusionOptions, traditional: "Traditional sale", pre_foreclosure: "Pre-foreclosure",
+  foreclosure_unspecified: "Foreclosure stage unknown", non_assignable: "Assignment prohibited",
+  assignable: "Assignment permitted",
+};
+export const transactionLabel = (kind: string) => kindNames[kind] ?? kind;
+const qualifyingTypes = new Set(["single family", "single family residential", "single-family", "single family home"]);
+const incompatibleTypes = new Set(["land", "vacant land", "lot", "condo", "condominium", "townhouse",
+  "manufactured", "mobile home", "multi family", "multi-family", "apartment", "commercial"]);
+const competingSaleKinds = new Set(["traditional", "reo", "foreclosure", "pre_foreclosure", "short_sale"]);
+
+export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = defaultExclusions) {
+  const evidence = row.acquisition_evidence;
+  const positive = evidence?.transactions.filter(item => item.certainty === "reported" || item.certainty === "explicit") ?? [];
+  const negatives = new Set(evidence?.transactions.filter(item => item.certainty === "negated").map(item => item.kind));
+  const kinds = new Set(positive.map(item => item.kind));
+  const conflicts = positive.some(item => negatives.has(item.kind))
+    || (kinds.has("assignable") && kinds.has("non_assignable"))
+    || (kinds.has("traditional") && [...kinds].some(kind => kind in exclusionOptions))
+    || (kinds.has("pre_foreclosure") && (kinds.has("foreclosure") || kinds.has("reo")))
+    || new Set(positive.filter(item => item.source === "source field" && competingSaleKinds.has(item.kind)).map(item => item.kind)).size > 1;
+  const type = row.property_type?.trim().toLowerCase() ?? "";
+  const propertyTypeExcluded = incompatibleTypes.has(type);
+  const strategyReasons = exclusions.filter(kind => kind === "property_type" ? propertyTypeExcluded : kinds.has(kind));
+  const uncertain = Boolean(evidence?.transactions.some(item => item.certainty === "uncertain"));
+  const restrictive = [...kinds].some(kind => kind in exclusionOptions);
+  const priceRisk = Boolean(evidence?.price_warnings.length || row.listing_anomalies?.some(flag => flag.startsWith("extreme asking price")));
+  const weakEvidence = row.comparable_evidence_quality === "weak" || row.comparable_evidence_quality === "insufficient" || row.market_value_proxy == null;
+  let eligibility: "Provisionally eligible" | "Verification required" | "Excluded by acquisition strategy" |
+    "Confirmed incompatible transaction terms" | "Insufficient information";
+  const reasons: string[] = [];
+  if (conflicts) {
+    eligibility = "Verification required";
+    reasons.push("Transaction indicators conflict. Confirm the applicable terms with the listing representative.");
+  } else if (kinds.has("non_assignable")) {
+    eligibility = "Confirmed incompatible transaction terms";
+    reasons.push("The listing source explicitly prohibits assignment. Confirm the written contract.");
+  } else if (strategyReasons.length) {
+    eligibility = "Excluded by acquisition strategy";
+    reasons.push(...strategyReasons.map(kind => exclusionOptions[kind]));
+  } else if (uncertain || restrictive || propertyTypeExcluded || kinds.has("pre_foreclosure") || priceRisk) {
+    eligibility = "Verification required";
+    if (priceRisk) reasons.push("Verify the full purchase price.");
+    if (restrictive || uncertain || kinds.has("pre_foreclosure")) reasons.push("Verify sale type, current ownership and contract terms.");
+    if (propertyTypeExcluded) reasons.push("Verify property type and strategy fit.");
+  } else if (!qualifyingTypes.has(type) || (!evidence?.remarks_available && !kinds.has("traditional"))) {
+    eligibility = "Insufficient information";
+    reasons.push("Verify property type and obtain current sale terms.");
+  } else {
+    eligibility = "Provisionally eligible";
+    reasons.push(kinds.has("traditional") ? "Traditional sale reported. Confirm written terms."
+      : "Sale type is unverified. Confirm written terms before relying on eligibility.");
+  }
+
+  const diagnostic = row.optimization;
+  const central = diagnostic?.classification === "Target achieved provisionally";
+  const conservative = row.downside_target_met === true;
+  const financial = row.market_value_proxy == null || !diagnostic ? "Financial data unavailable"
+    : conservative && central ? "Meets modeled targets across downside and central cases"
+    : central ? "Central target met; downside needs restructuring"
+    : diagnostic.classification;
+  const excluded = eligibility === "Excluded by acquisition strategy" || eligibility === "Confirmed incompatible transaction terms";
+  const review = eligibility !== "Provisionally eligible" || weakEvidence || Boolean(row.listing_anomalies?.length);
+  const view: Exclude<AcquisitionView, "all"> = excluded ? "excluded" : review ? "verification"
+    : central && conservative ? "recommended" : "research";
+  const readiness = view === "excluded" ? eligibility : view === "verification" ? "Listing verification required"
+    : view === "research" ? "Financial restructuring required" : "Potential acquisition lead";
+  const nextAction = view === "excluded" ? "Review the exclusion reason and current sale terms."
+    : view === "verification" ? "Confirm listing identity, full price and sale terms before outreach."
+    : view === "research" ? diagnostic?.next_action ?? "Collect financial evidence before underwriting."
+    : "Verify ownership, condition and contract assignability before outreach.";
+  return { eligibility, reasons, financial, view, readiness, nextAction, central, conservative };
+}
+
+export function acquisitionCounts(rows: Deal[], minimum: number, maximum: number, exclusions: readonly Exclusion[]) {
+  const counts = { screened: rows.length, priceFiltered: 0, recommended: 0, verification: 0, excluded: 0, research: 0 };
+  for (const row of rows) {
+    if (row.asking_price < minimum || row.asking_price > maximum) counts.priceFiltered++;
+    else counts[assessAcquisition(row, exclusions).view]++;
+  }
+  return counts;
+}
+
+export function acquisitionResults(rows: Deal[], minimum: number, maximum: number,
+  exclusions: readonly Exclusion[], view: AcquisitionView) {
+  if (!Number.isFinite(minimum) || !Number.isFinite(maximum) || minimum < 0 || maximum <= 0 || minimum > maximum) return [];
+  return rows.filter(row => row.asking_price >= minimum && row.asking_price <= maximum &&
+    (view === "all" || assessAcquisition(row, exclusions).view === view));
+}
+
+export const researchTopics = ["Listing identity and status", "Full purchase price", "Transaction type",
+  "Parcel and assessor information", "Ownership and seller authority", "Property characteristics",
+  "Comparable sales", "Property condition", "Seller motivation evidence", "Contract assignability",
+  "Other acquisition restrictions"] as const;
+export type ResearchTopic = typeof researchTopics[number];
+export const researchStates = ["Unknown", "Unverified", "Provisionally supported", "Verified by user",
+  "Conflicting evidence", "Not applicable"] as const;
+export type ResearchEntry = { status: typeof researchStates[number]; finding: string; reference: string };
+export type ResearchDraft = Partial<Record<ResearchTopic, ResearchEntry>>;
+export const emptyResearchEntry: ResearchEntry = { status: "Unknown", finding: "", reference: "" };
+export const RESEARCH_NOTE_PREFIX = "Acquisition due diligence";
+
+export function researchNote(draft: ResearchDraft) {
+  const lines = researchTopics.flatMap(topic => {
+    const entry = draft[topic];
+    if (!entry || (entry.status === "Unknown" && !entry.finding.trim() && !entry.reference.trim())) return [];
+    return [[topic, entry.status, entry.finding.trim(), entry.reference.trim()].filter(Boolean).join(" | ")];
+  });
+  return lines.length ? [RESEARCH_NOTE_PREFIX, ...lines].join("\n") : "";
+}
+
+export function researchReadiness(assessment: ReturnType<typeof assessAcquisition>, draft: ResearchDraft) {
+  if (assessment.view !== "recommended") return assessment.readiness;
+  const critical = researchTopics.filter(topic => topic !== "Seller motivation evidence" && topic !== "Other acquisition restrictions");
+  if (critical.every(topic => draft[topic]?.status === "Verified by user" && draft[topic]?.reference.trim()) &&
+    !Object.values(draft).some(entry => entry.status === "Conflicting evidence")) return "Ready for seller outreach";
+  return researchNote(draft) ? "Due diligence in progress" : assessment.readiness;
+}
