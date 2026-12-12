@@ -248,6 +248,24 @@ export type Optimization = {
   thresholds: Record<string, { status: string; value: number | null }> | null;
 };
 
+const optimizationCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+export function optimizationMoney(value: number | null | undefined) {
+  return value == null ? "—" : optimizationCurrency.format(value);
+}
+
+export function optimizationThreshold(key: string, value: number | null | undefined) {
+  if (value == null) return "—";
+  const ceiling = key.startsWith("max_") || key.endsWith("seller_price");
+  const rounded = (ceiling ? Math.floor(value * 100 + 1e-8) : Math.ceil(value * 100 - 1e-8)) / 100;
+  const nonnegative = Math.max(0, rounded);
+  return key.endsWith("_pct") ? percent(nonnegative) : optimizationMoney(nonnegative);
+}
+
+export function optimizationShortfall(value: number | null | undefined) {
+  return value != null && value > 0 && value < .01 ? "< $0.01" : optimizationMoney(value);
+}
+
 export function hypotheticalDraft(draft: UnderwritingDraft, result: UnderwritingResult,
   adjustments: { discount: number; rehab: number; holding: number }): UnderwritingDraft {
   const { discount, rehab, holding } = adjustments;

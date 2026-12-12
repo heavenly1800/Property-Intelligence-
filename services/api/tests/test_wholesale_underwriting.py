@@ -43,6 +43,7 @@ class WholesaleUnderwritingTest(unittest.TestCase):
         limit = result["optimization"]["thresholds"]["max_seller_price"]["value"]
         at_price = lambda price: solve_case(120_000, case.model_copy(update={"seller_price": price}), terms, 35_000)["optimization"]
         self.assertEqual(at_price(limit)["classification"], "Target achieved provisionally")
+        self.assertEqual(at_price(limit + .001)["criteria"]["net_income"]["status"], "violated")
         self.assertEqual(at_price(limit + 500)["classification"], "Near target")
         self.assertAlmostEqual(at_price(limit + 500)["criteria"]["net_income"]["shortfall"], 500)
         self.assertIn("Significant restructuring", at_price(190_000)["classification"])
@@ -83,6 +84,7 @@ class WholesaleUnderwritingTest(unittest.TestCase):
         for savings, repair in [(holding, 30_000), (0, 30_000 - holding), (holding / 2, 30_000 - holding / 2)]:
             adjusted = solve_case(120_000, case.model_copy(update={"holding_savings": savings}), terms, repair)
             self.assertAlmostEqual(adjusted["investor_net_profit"], adjusted["investor_required_profit"])
+        self.assertEqual(original["resale_value"], 200_000)
         self.assertEqual(solve_case(120_000, case.model_copy(update={"holding_savings": 30_000}), terms, 30_000)
                          ["holding"]["bundled_holding_and_financing"], 0)
 

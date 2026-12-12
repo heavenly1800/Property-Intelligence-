@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { hypotheticalDraft, percent, scenarioNames, usd } from "./wholesaleAnalysisModel";
+import { hypotheticalDraft, optimizationMoney, optimizationShortfall, optimizationThreshold, percent, scenarioNames } from "./wholesaleAnalysisModel";
 import type { Optimization, UnderwritingDraft, UnderwritingResult } from "./wholesaleAnalysisModel";
 
 const criteriaLabels: Record<string, string> = {
@@ -25,12 +25,12 @@ const thresholdLabels: Record<string, string> = {
 export function OptimizationDetails({ diagnostic }: { diagnostic: Optimization }) {
   return <>
     <dl>{Object.entries(diagnostic.criteria).map(([key, criterion]) => <div key={key}>
-      <dt>{criteriaLabels[key]}</dt><dd>{criterion.status} · {usd(criterion.current)} vs {usd(criterion.threshold)}
-        {criterion.status === "violated" && <> · {usd(criterion.shortfall)} shortfall ({percent(criterion.shortfall_pct)})</>}</dd>
+      <dt>{criteriaLabels[key]}</dt><dd>{criterion.status} · {optimizationMoney(criterion.current)} vs {optimizationMoney(criterion.threshold)}
+        {criterion.status === "violated" && <> · {optimizationShortfall(criterion.shortfall)} shortfall ({percent(criterion.shortfall_pct)})</>}</dd>
     </div>)}</dl>
     {diagnostic.thresholds && <dl>{Object.entries(diagnostic.thresholds).map(([key, threshold]) => <div key={key}>
       <dt>{thresholdLabels[key]}</dt>
-      <dd>{threshold.status === "achievable" ? (key.endsWith("_pct") ? percent(threshold.value) : usd(threshold.value))
+      <dd>{threshold.status === "achievable" ? optimizationThreshold(key, threshold.value)
         : threshold.status.replaceAll("_", " ")}</dd>
     </div>)}</dl>}
     {diagnostic.flexibility != null && <p>Financial flexibility {diagnostic.flexibility}/100. This describes modeled adjustments. Verify actual costs and seller terms independently.</p>}
@@ -93,9 +93,11 @@ export default function WholesaleOptimization({ draft, baseline, apply }: {
               setError("");
             }} /></label>)}
     </div>
-    <button type="button" className="wholesale-button" disabled={busy || !Object.values(adjustments).some(Boolean)}
-      onClick={() => void evaluate()}>{busy ? "Calculating…" : "Evaluate adjustments"}</button>
-    <button type="button" className="wholesale-button" onClick={reset}>Reset preview</button>
+    <div className="wholesale-actions">
+      <button type="button" className="wholesale-button" disabled={busy || !Object.values(adjustments).some(Boolean)}
+        onClick={() => void evaluate()}>{busy ? "Calculating…" : "Evaluate adjustments"}</button>
+      <button type="button" className="wholesale-button" onClick={reset}>Reset preview</button>
+    </div>
     {error && <p role="alert" className="wholesale-warning">{error}</p>}
     <div className="wholesale-table"><table>
       <thead><tr><th scope="col">Valuation band</th><th scope="col">Original net</th>
@@ -104,9 +106,9 @@ export default function WholesaleOptimization({ draft, baseline, apply }: {
         const original = baseline.scenarios[name];
         const adjusted = preview?.result.scenarios[name] ?? original;
         return <tr key={name}><th scope="row" className="wholesale-capitalize">{name}</th>
-          <td>{usd(original.net_wholesale_income)}</td>{preview && <td>{usd(adjusted.net_wholesale_income)}</td>}
-          <td>{usd(adjusted.optimization?.criteria.net_income?.shortfall)}</td>
-          <td>{usd(adjusted.investor_net_profit)} vs {usd(adjusted.investor_required_profit)}</td></tr>;
+          <td>{optimizationMoney(original.net_wholesale_income)}</td>{preview && <td>{optimizationMoney(adjusted.net_wholesale_income)}</td>}
+          <td>{optimizationShortfall(adjusted.optimization?.criteria.net_income?.shortfall)}</td>
+          <td>{optimizationMoney(adjusted.investor_net_profit)} vs {optimizationMoney(adjusted.investor_required_profit)}</td></tr>;
       })}</tbody>
     </table></div>
     {preview && <button type="button" className="wholesale-button" onClick={() => { apply(preview.draft); reset(); }}>

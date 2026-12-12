@@ -3,7 +3,7 @@ import test from "node:test";
 import { matchPath } from "react-router-dom";
 import {
   analysisPath, analysisPattern, initialDraft, restoreMarketValues, scanAssumptions, scannerDefaults,
-  selectedComparables, selectedDeal, hypotheticalDraft, scenarioNames,
+  selectedComparables, selectedDeal, hypotheticalDraft, scenarioNames, optimizationShortfall, optimizationThreshold,
 } from "../src/pages/wholesaleAnalysisModel.ts";
 
 const first = {
@@ -29,6 +29,15 @@ test("property route resolves a stable identity and keeps snapshots separate fro
   assert.equal(selectedDeal(result, "another-market"), undefined);
   assert.ok(analysisPath("private label").endsWith("/private%20label"));
   assert.ok(!analysisPath(second.property_id).includes("Shared"));
+});
+
+test("optimization displays round down ceilings and round up requirements", () => {
+  assert.equal(optimizationThreshold("max_seller_price", 123456.789), "$123,456.78");
+  assert.equal(optimizationThreshold("min_resale", 123456.781), "$123,456.79");
+  assert.equal(optimizationThreshold("seller_discount_pct", 15.001), "15.01%");
+  assert.equal(optimizationThreshold("seller_discount_pct", 0), "0%");
+  assert.equal(optimizationThreshold("seller_reduction", 0), "$0.00");
+  assert.equal(optimizationShortfall(.001), "< $0.01");
 });
 
 test("hypothetical adjustments preserve the baseline and compose once when explicitly applied", () => {

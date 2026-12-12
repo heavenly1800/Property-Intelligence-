@@ -33,7 +33,7 @@ export type MarketFilters = {
 export const defaultFilters: MarketFilters = { category: "", address: "", evidence: "", risk: "", sort: "ranked" };
 
 export function reviewFlag(row: Deal) {
-  return row.category === "Verification required" || Boolean(row.listing_anomalies?.length) ||
+  return row.category === "Verification required" || evidenceQuality(row) === "weak" || Boolean(row.listing_anomalies?.length) ||
     /extreme asking price|listing text:/.test(row.flags ?? "");
 }
 

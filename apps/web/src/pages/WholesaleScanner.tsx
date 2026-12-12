@@ -11,6 +11,7 @@ import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import { OptimizationDetails } from "./WholesaleOptimization";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
+  optimizationMoney, optimizationShortfall, optimizationThreshold,
   safeListingLink, scanAssumptions, selectedComparables, selectedDeal, usd,
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
@@ -25,7 +26,7 @@ const labels: Record<keyof ScannerAssumptions, string> = {
   buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)",
   own_cost: "Wholesaler expenses ($)", target_fee: "Target net wholesale income ($)",
 };
-const primaryFinancialInputs = ["max_price", "target_fee", "repair"] as const;
+const primaryFinancialInputs = ["target_fee", "repair"] as const;
 const optimizationFilters = ["Near target", "Negotiation opportunity", "Cost-sensitive opportunity", "Potentially salvageable"];
 
 function freshnessDate(value: string | null | undefined) {
@@ -73,8 +74,8 @@ function OpportunityCard({ row, result, children }: { row: Deal; result: ScanRes
   const metrics = [
     ["Central value", usd(row.market_value_proxy)], ["Conservative value", usd(row.market_value_low)],
     ["Central net", usd(row.net_assignment_at_asking_proxy)], ["Conservative net", usd(row.downside_net)],
-    ["Max seller offer", usd(diagnostic ? thresholds?.max_seller_price.value : row.max_seller_offer_for_target_fee)],
-    ["Required discount", percent(diagnostic ? thresholds?.seller_discount_pct.value : row.required_seller_discount_pct)],
+    ["Max seller offer", diagnostic ? optimizationThreshold("max_seller_price", thresholds?.max_seller_price.value) : usd(row.max_seller_offer_for_target_fee)],
+    ["Required discount", diagnostic ? optimizationThreshold("seller_discount_pct", thresholds?.seller_discount_pct.value) : percent(row.required_seller_discount_pct)],
   ];
   return <article className="command-card scanner-card">
     <div className="scanner-card-heading">
@@ -89,11 +90,12 @@ function OpportunityCard({ row, result, children }: { row: Deal; result: ScanRes
     <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {row.rehab_scenarios && <p className="scanner-muted">Rehab assumption · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
     {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
+    {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Weak comparable evidence. Verify resale value before relying on the modeled path.</p>}
     {diagnostic && <div>
-      <p><strong>{diagnostic.classification}</strong> · Target {usd(diagnostic.target)} · Shortfall {usd(diagnostic.criteria.net_income?.shortfall)}</p>
+      <p><strong>Central scenario: {diagnostic.classification}</strong> · Target {optimizationMoney(diagnostic.target)} · Shortfall {optimizationShortfall(diagnostic.criteria.net_income?.shortfall)}</p>
       <details>
         <summary>Path to Profitability</summary>
-        <p>Projected net {usd(diagnostic.criteria.net_income?.current)}. {diagnostic.next_action}</p>
+        <p>Projected net {optimizationMoney(diagnostic.criteria.net_income?.current)}. {diagnostic.next_action}</p>
         <p className="scanner-muted">Resale evidence is provisional. Confirm condition and review listing flags before relying on any threshold.</p>
         <OptimizationDetails diagnostic={diagnostic} />
       </details>
@@ -121,6 +123,15 @@ export default function WholesaleScanner() {
   const { role } = useAuth();
   const [market, setMarket] = useWholesaleMarket();
   const { city, state, inputs, result, lastAssumptions, workspaces, budget, filters, resultsScroll } = market;
+  function primaryInput(key: "max_price" | typeof primaryFinancialInputs[number]) {
+    return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
+      <input required disabled={busy} type="number" min={key === "repair" ? 0 : 1} max={100000000}
+        step="any" value={inputs[key]} onChange={event => {
+          const value = Number(event.target.value);
+          setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value } }));
+        }} />
+    </label>;
+  }
   const [busy, setBusy] = useState(false);
   const [budgetBusy, setBudgetBusy] = useState(false);
   const [error, setError] = useState("");
@@ -233,17 +244,13 @@ export default function WholesaleScanner() {
               onChange={event => { const value = event.target.value; setMarket(current => ({ ...current, city: value })); }} /></label>
             <label className="wholesale-field"><span>State</span><input required disabled={busy} pattern="[A-Za-z]{2}" maxLength={2} value={state}
               onChange={event => { const value = event.target.value.toUpperCase(); setMarket(current => ({ ...current, state: value })); }} /></label>
-            {primaryFinancialInputs.map(key => <label className="wholesale-field" key={key}><span>{labels[key]}</span>
-              <input required disabled={busy} type="number" min={key === "repair" ? 0 : 1} max={100000000}
-              step="any" value={inputs[key]} onChange={event => {
-                const value = Number(event.target.value);
-                setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value } }));
-              }} /></label>)}
+            {primaryInput("max_price")}
+            <div className="scanner-primary-assumptions">{primaryFinancialInputs.map(primaryInput)}</div>
           </div>
           <p className="scanner-muted">Market coverage · Single family listings</p>
           <details className="wholesale-details"><summary>Screening assumptions</summary>
             <div className="wholesale-fields">{(Object.keys(inputs) as (keyof ScannerAssumptions)[])
-              .filter(key => !primaryFinancialInputs.some(primary => primary === key)).map(key => {
+              .filter(key => key !== "max_price" && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
               const rate = key.endsWith("_rate") || key === "investor_margin";
               return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
                 <input required disabled={busy} type="number" min={0} max={rate ? 99 : 100000000}

@@ -8,7 +8,9 @@ from app.services.financing_analysis_service import FinancingAnalysisService
 
 SCENARIOS = {"conservative": "high", "central": "central", "optimistic": "low"}
 MIN_SELLER_PRICE = .01
-MONEY_TOLERANCE = .005
+# Absorb floating-point arithmetic at exact breakpoints without treating a
+# fractional-cent financial shortfall as a passing result.
+MONEY_TOLERANCE = 1e-7
 NEAR_TARGET_FRACTION = .10
 MODEST_DISCOUNT_PCT = 15
 MODEST_SAVINGS_FRACTION = .20
