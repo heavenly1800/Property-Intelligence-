@@ -13,6 +13,7 @@ ROLE_PERMISSIONS={
  "owner":{"*"},
 }
 PUBLIC={"/","/health","/health/live","/health/ready","/health/version","/docs","/openapi.json","/redoc"}
+ACCOUNT_ORGANIZATION_ROUTES={("GET","/auth/organizations"),("POST","/auth/bootstrap-organization")}
 def context():
  value=_context.get()
  if not value:raise HTTPException(401,"Authentication is required.")
@@ -38,7 +39,8 @@ async def auth_middleware(request:Request,call_next):
  token=header[7:]
  try:user=service_supabase.auth.get_user(token).user
  except Exception:return _error(request,401,"Session is invalid or expired.")
- org=request.headers.get("X-Organization-ID");membership=None
+ account_route=(request.method,request.url.path) in ACCOUNT_ORGANIZATION_ROUTES
+ org=None if account_route else request.headers.get("X-Organization-ID");membership=None
  if org:
   rows=service_supabase.table("organization_members").select("*").eq("organization_id",org).eq("user_id",user.id).eq("status","active").execute().data
   if not rows:return _error(request,403,"No active membership exists for the selected organization.")
