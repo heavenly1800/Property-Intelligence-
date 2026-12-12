@@ -65,3 +65,17 @@ test("research notes retain attributed findings and outreach needs verified evid
   assert.equal(researchReadiness(assessment, verified), "Ready for seller outreach");
   assert.notEqual(researchReadiness(assessAcquisition(withSignals(signal("auction"))), verified), "Ready for seller outreach");
 });
+
+test("listed negotiation can qualify below ask without hiding pricing or evidence warnings", () => {
+  const status = "Potential negotiation opportunity within configured constraints";
+  const strategy = { mode: "listed_assignment", status, reference_status: "recent_cached", required_seller_discount_pct: 16 };
+  const row = { ...clean, downside_target_met: false, downside_net: -1500,
+    strategy_analysis: { central: strategy, conservative: strategy } };
+  const flagged = { ...row, address: "Auction example", listing_anomalies: ["extreme asking price"],
+    strategy_analysis: { ...row.strategy_analysis, central: { ...strategy, required_seller_discount_pct: 0 } } };
+  const stale = { ...row, strategy_analysis: { ...row.strategy_analysis, central: { ...strategy, reference_status: "stale" } } };
+  assert.equal(assessAcquisition(row).view, "recommended");
+  assert.equal(assessAcquisition(flagged).view, "verification");
+  assert.equal(assessAcquisition(stale).view, "verification");
+  assert.deepEqual(selectOpportunities([flagged, row, clean], { ...defaultFilters, strategy: status, sort: "negotiation" }), [row, flagged]);
+});

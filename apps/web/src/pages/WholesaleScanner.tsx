@@ -9,6 +9,7 @@ import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import { OptimizationDetails } from "./WholesaleOptimization";
+import { StrategyControls, strategyStatuses } from "./WholesaleStrategy";
 import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, exclusionOptions } from "./wholesaleAcquisitionModel";
 import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
@@ -23,7 +24,7 @@ import {
 import type { MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import "./WholesaleScanner.css";
 
-const labels: Record<keyof ScannerAssumptions, string> = {
+const labels: Record<Exclude<keyof ScannerAssumptions, "strategy">, string> = {
   max_price: "Maximum asking price ($)", repair: "Central rehabilitation budget ($)", holding: "Holding and financing ($)",
   buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)",
   own_cost: "Wholesaler expenses ($)", target_fee: "Target net wholesale income ($)",
@@ -66,6 +67,8 @@ function OpportunityCard({ row, result, exclusions, children }: { row: Deal; res
   const listingLink = listingSource ?? safeListingLink(row.listing_search_url);
   const diagnostic = row.optimization;
   const acquisition = assessAcquisition(row, exclusions);
+  const strategy = row.strategy_analysis?.central;
+  const listed = strategy?.mode === "listed_assignment";
   const thresholds = diagnostic?.thresholds;
   const facts = [
     row.property_type,
@@ -77,16 +80,21 @@ function OpportunityCard({ row, result, exclusions, children }: { row: Deal; res
   const metrics = [
     ["Central value", usd(row.market_value_proxy)], ["Conservative value", usd(row.market_value_low)],
     ["Central net", usd(row.net_assignment_at_asking_proxy)], ["Conservative net", usd(row.downside_net)],
-    ["Max seller offer", diagnostic ? optimizationThreshold("max_seller_price", thresholds?.max_seller_price.value) : usd(row.max_seller_offer_for_target_fee)],
-    ["Required discount", diagnostic ? optimizationThreshold("seller_discount_pct", thresholds?.seller_discount_pct.value) : percent(row.required_seller_discount_pct)],
+    ["Max seller offer", listed ? optimizationThreshold("max_seller_price", strategy.max_seller_contract_price)
+      : diagnostic ? optimizationThreshold("max_seller_price", thresholds?.max_seller_price.value) : usd(row.max_seller_offer_for_target_fee)],
+    ["Required seller discount", listed ? optimizationThreshold("seller_discount_pct", strategy.required_seller_discount_pct)
+      : diagnostic ? optimizationThreshold("seller_discount_pct", thresholds?.seller_discount_pct.value) : percent(row.required_seller_discount_pct)],
+    ...(listed ? [["Buyer acquisition ceiling", optimizationThreshold("max_buyer_price", strategy.max_buyer_acquisition_price)],
+      ["Net at proposed terms", optimizationMoney(strategy.proposed?.net_wholesale_income)]] : []),
   ];
   return <article className="command-card scanner-card">
     <div className="scanner-card-heading">
-      <span className={`scanner-classification ${reviewFlag(row) ? "scanner-review" : ""}`}>{row.category}</span>
+      <span className={`scanner-classification ${reviewFlag(row) ? "scanner-review" : ""}`}>{listed ? "At-ask screen · " : ""}{row.category}</span>
       <h3>{row.address}</h3>
       <p className="scanner-facts">{facts.length ? facts.join(" · ") : "Listing characteristics unavailable"}</p>
       <p><strong>{acquisition.readiness}</strong> · {acquisition.eligibility}</p>
       <p className="scanner-muted">{acquisition.financial}</p>
+      {listed && <p className="scanner-muted">Listed assignment · last seen {strategy.reference_last_seen_on ?? "unavailable"} · {strategy.reference_status.replaceAll("_", " ")}</p>}
     </div>
     <div className="scanner-price-line"><div><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
       <div><span>Comparable evidence</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
@@ -190,6 +198,8 @@ export default function WholesaleScanner() {
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
+        filters: current.lastAssumptions.strategy?.mode === assumptions.strategy?.mode ? current.filters
+          : { ...current.filters, strategy: "" },
       }));
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 409 && !liveMode
@@ -279,6 +289,8 @@ export default function WholesaleScanner() {
           </div>
           {!validPriceBounds && <p role="alert" className="scanner-error">Enter a positive maximum at least as high as the minimum.</p>}
           <p className="scanner-muted">Market coverage · Single family listings</p>
+          <StrategyControls value={inputs.strategy} disabled={busy} onChange={strategy =>
+            setMarket(current => ({ ...current, inputs: { ...current.inputs, strategy } }))} />
           <details className="wholesale-details"><summary>Wholesale eligibility preferences</summary>
             <p>Exclude these types from recommendations. Removing a preference sends flagged listings to verification. Explicit assignment restrictions stay incompatible.</p>
             <div className="wholesale-fields">{(Object.entries(exclusionOptions) as [Exclusion, string][]).map(([key, label]) =>
@@ -289,7 +301,7 @@ export default function WholesaleScanner() {
               }} /> {label}</label>)}</div>
           </details>
           <details className="wholesale-details"><summary>Screening assumptions</summary>
-            <div className="wholesale-fields">{(Object.keys(inputs) as (keyof ScannerAssumptions)[])
+            <div className="wholesale-fields">{(Object.keys(labels) as (keyof typeof labels)[])
               .filter(key => key !== "max_price" && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
               const rate = key.endsWith("_rate") || key === "investor_margin";
               return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
@@ -332,6 +344,16 @@ export default function WholesaleScanner() {
       <section className="scanner-results" aria-labelledby="scanner-results">
         <div className="scanner-section-heading"><h2 id="scanner-results">Opportunities</h2><span>{visible.length} of {result.rows.length} shown</span></div>
         <div className="scanner-filter-grid">
+          {lastAssumptions.strategy?.mode === "listed_assignment" && <label className="wholesale-field"><span>Strategy feasibility</span>
+            <select value={filters.strategy ?? ""} onChange={event => {
+              const value = event.target.value;
+              setMarket(current => ({ ...current, page: 0, acquisitionView: "all",
+                filters: { ...current.filters, strategy: value } }));
+            }}>
+              <option value="">All feasibility outcomes</option>
+              {strategyStatuses.map(status => <option key={status}>{status}</option>)}
+            </select>
+          </label>}
           <label className="wholesale-field"><span>Acquisition view</span>
             <select value={acquisitionView} onChange={event => {
               const view = event.target.value as AcquisitionView;

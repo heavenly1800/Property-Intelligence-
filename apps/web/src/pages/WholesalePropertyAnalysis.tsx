@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { RehabilitationControls, UnderwritingControls } from "./WholesaleUnderwritingControls";
 import WholesaleOptimization from "./WholesaleOptimization";
+import { StrategyResults } from "./WholesaleStrategy";
 import WholesaleDueDiligence from "./WholesaleDueDiligence";
 import type { Exclusion } from "./wholesaleAcquisitionModel";
 import { initialDraft, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd } from "./wholesaleAnalysisModel";
@@ -199,6 +200,8 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
         <section className="command-card" aria-labelledby="wholesale-finances" aria-busy={pending}>
           <h2 id="wholesale-finances">Financial scenarios</h2>
           {result ? <>
+            <StrategyResults cases={{ conservative: result.scenarios.conservative.strategy,
+              central: result.scenarios.central.strategy, optimistic: result.scenarios.optimistic.strategy }} />
             {editable && !pending && <WholesaleOptimization draft={draft} baseline={result} apply={setDraft} />}
             <p>When the fee is blank, the calculation uses available spread at the buyer ceiling with a $0 minimum fee. The signed net at the ceiling shows any shortfall.
               {draft.terms.mode === "simple" && " Simple mode models buyer cash without an acquisition loan."}</p>

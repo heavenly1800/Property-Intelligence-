@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.wholesale_repair import Amount, Rate, RepairScope
+from app.schemas.wholesale_strategy import ListingReference, WholesaleStrategy
 
 Months = Annotated[int, Field(ge=1, le=120, strict=True)]
 PositiveAmount = Annotated[float, Field(gt=0, le=100_000_000, allow_inf_nan=False, strict=True)]
@@ -75,6 +76,8 @@ class WholesaleUnderwritingInput(BaseModel):
     terms: UnderwritingTerms = Field(default_factory=UnderwritingTerms)
     scenarios: UnderwritingScenarios
     repair_scope: RepairScope | None = None
+    strategy: WholesaleStrategy | None = None
+    listing_reference: ListingReference | None = None
 
     @model_validator(mode="after")
     def valid_durations(self):

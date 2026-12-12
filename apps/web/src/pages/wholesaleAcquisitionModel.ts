@@ -88,14 +88,20 @@ export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = 
   }
 
   const diagnostic = row.optimization;
-  const central = diagnostic?.classification === "Target achieved provisionally";
-  const conservative = row.downside_target_met === true;
-  const financial = row.market_value_proxy == null || !diagnostic ? "Financial data unavailable"
+  const centralStrategy = row.strategy_analysis?.central;
+  const downsideStrategy = row.strategy_analysis?.conservative;
+  const listed = centralStrategy?.mode === "listed_assignment";
+  const feasible = "Potential negotiation opportunity within configured constraints";
+  const central = listed ? centralStrategy.status === feasible : diagnostic?.classification === "Target achieved provisionally";
+  const conservative = listed ? downsideStrategy?.mode === "listed_assignment" && downsideStrategy.status === feasible
+    : row.downside_target_met === true;
+  const financial = listed ? centralStrategy.status : row.market_value_proxy == null || !diagnostic ? "Financial data unavailable"
     : conservative && central ? "Meets modeled targets across downside and central cases"
     : central ? "Central target met; downside needs restructuring"
     : diagnostic.classification;
   const excluded = eligibility === "Excluded by acquisition strategy" || eligibility === "Confirmed incompatible transaction terms";
-  const review = eligibility !== "Provisionally eligible" || weakEvidence || Boolean(row.listing_anomalies?.length);
+  const review = eligibility !== "Provisionally eligible" || weakEvidence || Boolean(row.listing_anomalies?.length) ||
+    (listed && centralStrategy.reference_status !== "recent_cached");
   const view: Exclude<AcquisitionView, "all"> = excluded ? "excluded" : review ? "verification"
     : central && conservative ? "recommended" : "research";
   const readiness = view === "excluded" ? eligibility : view === "verification" ? "Listing verification required"

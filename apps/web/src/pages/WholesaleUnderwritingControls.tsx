@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { api } from "../lib/api";
+import { StrategyControls } from "./WholesaleStrategy";
 import { scenarioNames, usd } from "./wholesaleAnalysisModel";
 import type { Catalog, Deal, RepairAllowance, ScanResult, ScenarioName, Terms, UnderwritingDraft, UnderwritingResult } from "./wholesaleAnalysisModel";
 
@@ -84,6 +85,7 @@ export function UnderwritingControls({ draft, setDraft, restore }: {
   return <section className="command-card" aria-labelledby="wholesale-assumptions">
     <h2 id="wholesale-assumptions">Valuation and assumptions</h2>
     <p>Valuation uses recent neighborhood sales. The range is an underwriting stress range. ARV remains unverified.</p>
+    <StrategyControls value={draft.strategy} onChange={strategy => setDraft(current => ({ ...current, strategy }))} />
     <div className="wholesale-scenarios">
       {scenarioNames.map(name => {
         const entry = draft.scenarios[name];

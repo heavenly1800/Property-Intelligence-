@@ -76,6 +76,8 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
       </div>
       <details className="wholesale-details">
         <summary>Original import and underwriting</summary>
+        <p>Original strategy {record.original_underwriting.assumptions.strategy?.mode === "listed_assignment"
+          ? "listed-property assignment" : "investor-value assignment"}.</p>
         <p>{record.original_listing.source} · Imported {new Date(record.imported_at).toLocaleString()}</p>
         {record.original_listing.provider_property_id && <p>Source record {record.original_listing.provider_property_id}</p>}
         <p>Original central resale assumption {usd(record.original_underwriting.assumptions.scenarios.central.resale_value)}.
