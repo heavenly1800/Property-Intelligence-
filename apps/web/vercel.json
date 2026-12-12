@@ -5,9 +5,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "git": {
-    "deploymentEnabled": {
-      "feature/wholesale-fast-track": false
-    }
+    "deploymentEnabled": false
   },
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
