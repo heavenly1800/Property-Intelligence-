@@ -35,6 +35,34 @@ class WholesaleOpportunityRepository:
         return rows[0] if rows else None
 
     @classmethod
+    def list_summaries(cls, organization_id):
+        # Embed the CRM property through the organization-qualified foreign key.
+        columns = (
+            "property_id,version,updated_at,property:properties!inner(address,city,state,workflow_stage),"
+            "strategy:current_underwriting->assumptions->strategy->>mode,"
+            "asking_price:market_snapshot->row->asking_price,"
+            "target_income:current_underwriting->assumptions->terms->target_fee,"
+            "rehab:current_underwriting->results->scenarios->central->rehab_cost,"
+            "estimated_income:current_underwriting->results->scenarios->central->net_wholesale_income,"
+            "max_seller_price:current_underwriting->results->scenarios->central->max_seller_offer,"
+            "evidence_quality:market_snapshot->row->>comparable_evidence_quality,"
+            "listing_anomalies:market_snapshot->row->listing_anomalies,"
+            "listing_verification:market_snapshot->row->acquisition_evidence,"
+            "financial_verification:current_underwriting->results->scenarios->central->optimization->>classification"
+        )
+        rows = []
+        page_size = 100
+        while True:
+            start = len(rows)
+            page = execute(request_supabase().table(cls.TABLE).select(columns)
+                           .eq("organization_id", organization_id)
+                           .order("updated_at", desc=True).order("property_id")
+                           .range(start, start + page_size - 1))
+            rows.extend(page)
+            if len(page) < page_size:
+                return rows
+
+    @classmethod
     def update(cls, organization_id, actor, property_id, version, underwriting, checklist):
         rows = execute(service_supabase.rpc("update_wholesale_underwriting", {
             "p_organization_id": organization_id, "p_actor_id": actor, "p_property_id": property_id,

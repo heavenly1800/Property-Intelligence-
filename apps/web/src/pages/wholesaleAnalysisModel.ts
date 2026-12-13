@@ -229,7 +229,7 @@ export type UnderwritingDraft = {
 
 export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[]; research?: ResearchDraft };
 
-export type SaveOutcome = { property_id: string; created: boolean; has_analysis: boolean };
+export type SaveOutcome = { property_id: string; created: boolean; has_analysis: boolean; submittedDraft?: UnderwritingDraft };
 
 export type SavedOpportunity = {
   property_id: string;
