@@ -25,6 +25,18 @@ def settings(**values):
  return Settings(_env_file=None,**{**DUMMY,**values})
 
 class DeploymentHardeningTest(unittest.TestCase):
+ def test_render_staging_health_uses_source_commit(self):
+  from app.main import create_app
+  sha="ab"*20
+  staging={"APP_ENV":"staging","BUILD_ID":"stale","RENDER_GIT_BRANCH":"staging"}
+  config=settings(**staging,RENDER_GIT_COMMIT=sha,FRONTEND_ORIGINS="https://preview.fixture.invalid")
+  with patch("app.main.get_settings",return_value=config):
+   client=TestClient(create_app())
+  self.assertEqual(client.get("/health/version").json()["build_id"],sha)
+  self.assertEqual(settings(**staging,RENDER_GIT_COMMIT="missing").build_id,"unknown")
+  self.assertEqual(settings(**{**staging,"RENDER_GIT_BRANCH":"main"},RENDER_GIT_COMMIT=sha).build_id,"unknown")
+  self.assertEqual(settings(BUILD_ID="local-build").build_id,"local-build")
+
  def test_environment_validation_and_production_placeholder_rejection(self):
   self.assertEqual(settings(APP_ENV="development").validation_errors(),[])
   errors=settings(APP_ENV="production",FRONTEND_ORIGINS="https://example.com",SUPABASE_SERVICE_ROLE_KEY="changeme").validation_errors()

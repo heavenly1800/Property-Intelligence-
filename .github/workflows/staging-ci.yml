@@ -100,3 +100,44 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: python3 database/tests/025_concurrency.py
+
+  staging-release:
+    name: Release staging
+    needs: [backend-tests, frontend-build, wholesale-migration]
+    if: >-
+      success() && github.event_name == 'push' && github.ref == 'refs/heads/staging' &&
+      github.repository == 'heavenly1800/Property-Intelligence-' &&
+      vars.STAGING_AUTOMATION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging-release
+    concurrency:
+      group: property-intelligence-staging-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify release targets and record Preview rollback
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: bash scripts/release-staging.sh preview-preflight
+      - name: Deploy exact Render commit and verify readiness
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+        run: bash scripts/release-staging.sh backend
+      - name: Publish and verify staging Preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TELEMETRY_DISABLED: "1"
+        run: bash scripts/release-staging.sh preview
