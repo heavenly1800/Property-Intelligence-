@@ -9,8 +9,9 @@ import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import { OptimizationDetails } from "./WholesaleOptimization";
-import { StrategyControls, strategyStatuses } from "./WholesaleStrategy";
-import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, exclusionOptions } from "./wholesaleAcquisitionModel";
+import { StrategyControls } from "./WholesaleStrategy";
+import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, eligibilityOptions, exclusionOptions,
+  negotiationWithinPreference, strategyStatuses } from "./wholesaleAcquisitionModel";
 import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
@@ -19,7 +20,7 @@ import {
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
 import {
-  categories, defaultFilters, evidenceQuality, marketSorts, resultPage, resultState, reviewFlag, selectOpportunities, summarizeMarket,
+  categories, defaultFilters, evidenceQuality, marketSorts, resultPage, resultState, reviewFlag, selectOpportunities, summarizeListedStrategy, summarizeMarket,
 } from "./wholesaleMarketModel";
 import type { MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import "./WholesaleScanner.css";
@@ -42,10 +43,11 @@ function MarketSummary({ result, budget }: { result: ScanResult; budget: Budget 
   const summary = summarizeMarket(result);
   const metrics = [
     ["Listings retrieved", summary.retrieved], ["Properties screened", summary.screened],
-    ["Sufficient evidence", summary.sufficient], ["Meets target provisionally", summary.meetsTarget],
-    ["Verification required", summary.verification], ["Negotiation candidates", summary.negotiation],
-    ["Not viable", summary.notViable], ["Requests remaining", budget?.remaining ?? summary.remaining],
+    ["With a valuation proxy", summary.sufficient], ["Requests remaining", budget?.remaining ?? summary.remaining],
   ] as const;
+  const isListed = result.underwriting_inputs?.strategy?.mode === "listed_assignment" ||
+    result.rows.some(row => row.strategy_analysis?.central?.mode === "listed_assignment");
+  const listed = isListed ? summarizeListedStrategy(result.rows) : null;
   return <section className="command-card scanner-summary" aria-labelledby="scanner-summary">
     <div className="scanner-section-heading">
       <h2 id="scanner-summary">{[result.city, result.state].filter(Boolean).join(", ") || "Market"} summary</h2>
@@ -54,6 +56,24 @@ function MarketSummary({ result, budget }: { result: ScanResult; budget: Budget 
     <dl className="scanner-metrics">{metrics.map(([label, value]) => <div key={label}>
       <dt>{label}</dt><dd>{value.toLocaleString()}</dd>
     </div>)}</dl>
+    {listed && <div>
+      <h3>Listed-assignment negotiation screen</h3>
+      <p>{listed.both} of {listed.total} within preference in both bands. Each band counts every screened listing once. The same listing can appear in both bands, including while verification is pending.</p>
+      <div className="wholesale-table"><table>
+        <thead><tr><th scope="col">Financial outcome</th><th scope="col">Conservative</th><th scope="col">Central</th></tr></thead>
+        <tbody>{strategyStatuses.map(status => <tr key={status}>
+          <th scope="row">{status === negotiationWithinPreference ? "Negotiation within preference" : status}</th>
+          <td>{listed.conservative[status] ?? 0}</td><td>{listed.central[status] ?? 0}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </div>}
+    <details open={!isListed}>
+      <summary>Downside / at-ask screen</summary>
+      <p className="scanner-muted">{result.rows.length} screened. Each property has one downside / at-ask category.</p>
+      <dl className="scanner-metrics">{categories.map(category => <div key={category}>
+        <dt>{category}</dt><dd>{result.rows.filter(row => row.category === category).length}</dd>
+      </div>)}</dl>
+    </details>
     <div className="scanner-cache-freshness">
       <span>Listing cache · {freshnessDate(result.cache_freshness?.["listings/sale"])}</span>
       <span>Sales cache · {freshnessDate(result.cache_freshness?.properties)}</span>
@@ -107,6 +127,8 @@ function OpportunityCard({ row, result, exclusions, children }: { row: Deal; res
     <details>
       <summary>Acquisition evidence</summary>
       <ul>{acquisition.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      {row.acquisition_evidence?.provider_listing_type && <p>RentCast listing type · {row.acquisition_evidence.provider_listing_type}</p>}
+      {acquisition.verification && <p className="wholesale-warning">Verification required before relying on this opportunity.</p>}
       {row.acquisition_evidence?.transactions.map((item, index) =>
         <p key={index}>{item.source} · {item.certainty} · {item.observation}</p>)}
       {row.acquisition_evidence?.indicators.map((item, index) =>
@@ -252,7 +274,7 @@ export default function WholesaleScanner() {
 
   const scoped = acquisitionResults(result?.rows ?? [], minimumPrice, inputs.max_price, exclusions, acquisitionView);
   const counts = acquisitionCounts(result?.rows ?? [], minimumPrice, inputs.max_price, exclusions);
-  const visible = selectOpportunities(scoped, filters);
+  const visible = selectOpportunities(scoped, filters, exclusions);
   const page = resultPage(visible, market.page);
   const mode = resultState(result, busy, error, visible.length);
 
@@ -347,11 +369,18 @@ export default function WholesaleScanner() {
           {lastAssumptions.strategy?.mode === "listed_assignment" && <label className="wholesale-field"><span>Strategy feasibility</span>
             <select value={filters.strategy ?? ""} onChange={event => {
               const value = event.target.value;
-              setMarket(current => ({ ...current, page: 0, acquisitionView: "all",
+              setMarket(current => ({ ...current, page: 0,
                 filters: { ...current.filters, strategy: value } }));
             }}>
               <option value="">All feasibility outcomes</option>
               {strategyStatuses.map(status => <option key={status}>{status}</option>)}
+            </select>
+          </label>}
+          {lastAssumptions.strategy?.mode === "listed_assignment" && <label className="wholesale-field"><span>Valuation band</span>
+            <select value={filters.strategyBand ?? "central"} onChange={event =>
+              filter("strategyBand", event.target.value as MarketFilters["strategyBand"])}>
+              <option value="central">Central</option><option value="conservative">Conservative</option>
+              <option value="optimistic">Optimistic</option><option value="both">Conservative and central</option>
             </select>
           </label>}
           <label className="wholesale-field"><span>Acquisition view</span>
@@ -364,7 +393,7 @@ export default function WholesaleScanner() {
               </option>)}
             </select>
           </label>
-          <p className="scanner-muted">{counts.screened} screened · {counts.priceFiltered} outside current local price bounds. Raise the search maximum and rescan to include listings above the original maximum.</p>
+          <p className="scanner-muted">{counts.screened} screened · {counts.priceFiltered} outside local price bounds. Research candidates overlap the verification and restructuring views.</p>
         </div>
         <div className="scanner-filter-grid">
           <label className="wholesale-field"><span>Search address</span><input type="search" value={filters.address} onChange={event => filter("address", event.target.value)} /></label>
@@ -380,6 +409,23 @@ export default function WholesaleScanner() {
             <option value="">All evidence</option>{[...new Set(result.rows.map(evidenceQuality))].map(quality =>
               <option className="wholesale-capitalize" key={quality}>{quality}</option>)}
           </select></label>
+          <label className="wholesale-field"><span>Transaction eligibility</span>
+            <select value={filters.eligibility ?? ""} onChange={event => filter("eligibility", event.target.value)}>
+              <option value="">All eligibility statuses</option>
+              {eligibilityOptions.map(status => <option key={status}>{status}</option>)}
+            </select>
+          </label>
+          <label className="wholesale-field"><span>Verification status</span>
+            <select value={filters.verification ?? ""} onChange={event => filter("verification", event.target.value)}>
+              <option value="">All verification statuses</option><option value="required">Required</option>
+              <option value="clear">No screening verification flag</option>
+            </select>
+          </label>
+          <label className="wholesale-field"><span>Listing anomalies</span>
+            <select value={filters.anomaly ?? ""} onChange={event => filter("anomaly", event.target.value)}>
+              <option value="">All listings</option><option value="flagged">Flagged</option><option value="clear">None reported</option>
+            </select>
+          </label>
           <label className="wholesale-field"><span>Risk classification</span><select value={filters.risk} onChange={event => filter("risk", event.target.value)}>
             <option value="">All risk classifications</option><option value="review">Verification flag</option><option value="other">No verification flag</option>
           </select></label>
@@ -391,6 +437,13 @@ export default function WholesaleScanner() {
         {!result.rows.length && <EmptyState message="No listings met the market screening criteria." />}
         {result.rows.length > 0 && !visible.length && <div className="command-card scanner-empty">
           <EmptyState message="No opportunities match these filters." />
+          {acquisitionView === "recommended" && counts.recommended === 0 && <>
+            <p>Recommendations require conservative and central feasibility, eligible sale terms, and usable evidence without unresolved listing flags.</p>
+            <p>{counts.verification} routed to verification · {counts.excluded} excluded · {counts.research} routed to restructuring.</p>
+            <button type="button" className="wholesale-button" onClick={() => setMarket(current => ({
+              ...current, page: 0, acquisitionView: "candidates", filters: defaultFilters,
+            }))}>View research candidates ({counts.candidates})</button>
+          </>}
           <button type="button" className="wholesale-button" onClick={() => setMarket(current => ({ ...current, page: 0, filters: defaultFilters }))}>Clear filters</button>
         </div>}
 

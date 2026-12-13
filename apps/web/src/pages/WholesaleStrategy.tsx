@@ -1,15 +1,6 @@
 import { listedStrategyDefaults, optimizationMoney, optimizationThreshold, percent, scenarioNames } from "./wholesaleAnalysisModel";
 import type { ScenarioName, StrategyAnalysis, WholesaleStrategy } from "./wholesaleAnalysisModel";
 
-export const strategyStatuses = [
-  "Potential negotiation opportunity within configured constraints",
-  "Negotiation exceeding preferred discount limits",
-  "Requires listing or valuation verification",
-  "Requires verified cost improvements",
-  "Significant financial restructuring required",
-  "Mathematically impossible under selected strategy",
-] as const;
-
 export function StrategyControls({ value, onChange, disabled = false }: {
   value?: WholesaleStrategy | null; onChange: (value: WholesaleStrategy) => void; disabled?: boolean;
 }) {

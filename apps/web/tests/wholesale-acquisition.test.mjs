@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { acquisitionCounts, acquisitionResults, assessAcquisition, defaultExclusions, researchNote,
   researchReadiness, researchTopics } from "../src/pages/wholesaleAcquisitionModel.ts";
-import { defaultFilters, resultPage, selectOpportunities } from "../src/pages/wholesaleMarketModel.ts";
+import { defaultFilters, resultPage, selectOpportunities, summarizeListedStrategy } from "../src/pages/wholesaleMarketModel.ts";
 
 const clean = {
   address: "10 Main St", property_type: "Single Family", asking_price: 98_000, market_value_proxy: 180_000,
@@ -43,7 +43,7 @@ test("price bounds, evidence warnings, and views narrow results without changing
     { ...clean, address: "12 Main St", comparable_evidence_quality: "weak" },
     { ...clean, address: "13 Main St", downside_target_met: false }, { ...withSignals(signal("reo")), address: "14 Main St" }];
   assert.deepEqual(acquisitionCounts(rows, 0, 100_000, defaultExclusions),
-    { screened: 5, priceFiltered: 0, recommended: 1, verification: 2, excluded: 1, research: 1 });
+    { screened: 5, priceFiltered: 0, recommended: 1, verification: 2, excluded: 1, research: 1, candidates: 3 });
   assert.equal(acquisitionResults(rows, 0, 100_000, defaultExclusions, "verification").length, 2);
   assert.equal(acquisitionResults(rows, 10_000, 100_000, defaultExclusions, "verification").length, 1);
   assert.equal(acquisitionResults(rows, 100_000, 50_000, defaultExclusions, "all").length, 0);
@@ -78,4 +78,53 @@ test("listed negotiation can qualify below ask without hiding pricing or evidenc
   assert.equal(assessAcquisition(flagged).view, "verification");
   assert.equal(assessAcquisition(stale).view, "verification");
   assert.deepEqual(selectOpportunities([flagged, row, clean], { ...defaultFilters, strategy: status, sort: "negotiation" }), [row, flagged]);
+});
+
+test("provider listing classification can support eligibility without remarks", () => {
+  const fromProvider = (raw, ...transactions) => ({
+    ...clean, acquisition_evidence: { ...clean.acquisition_evidence, remarks_available: false,
+      provider_listing_type: raw, transactions },
+  });
+  const regular = fromProvider("Standard", signal("traditional", "reported", "RentCast listingType"));
+  assert.equal(assessAcquisition(regular).view, "recommended");
+  const foreclosure = fromProvider("Foreclosure", signal("foreclosure_unspecified", "reported", "RentCast listingType"));
+  assert.equal(assessAcquisition(foreclosure).view, "excluded");
+  assert.equal(assessAcquisition(foreclosure, []).view, "verification");
+  assert.equal(assessAcquisition({ ...foreclosure, acquisition_evidence: { ...foreclosure.acquisition_evidence,
+    transactions: [...foreclosure.acquisition_evidence.transactions, signal("foreclosure_unspecified", "negated")] } }).view, "verification");
+  assert.equal(assessAcquisition(fromProvider("New Construction", signal("new_construction"))).eligibility, "Insufficient information");
+  assert.equal(assessAcquisition(fromProvider("Short Sale", signal("short_sale"))).view, "excluded");
+  assert.equal(assessAcquisition(fromProvider("Other")).view, "verification");
+});
+
+test("research and independent filters expose financial paths without allowing weak or impossible recommendations", () => {
+  const feasible = "Potential negotiation opportunity within configured constraints";
+  const impossible = "Mathematically impossible under selected strategy";
+  const common = {mode: "listed_assignment", reference_status: "recent_cached", status: feasible};
+  const row = (address, central, conservative, extra = {}) => ({
+    ...clean, address, ...extra, strategy_analysis: { central: {...common, ...central}, conservative: {...common, ...conservative} },
+  });
+  const good = row("1 st", {}, {});
+  const weak = row("2 st", {}, {}, { comparable_evidence_quality: "weak", listing_anomalies: ["listing text: fire damage"] });
+  const centralOnly = row("3 st", {}, { status: "Negotiation exceeding preferred discount limits" });
+  const stale = row("4 st", { reference_status: "stale", status: "Requires listing or valuation verification",
+    within_seller_preference: true }, {});
+  const blocked = row("5 st", { status: impossible }, { status: impossible }, { market_value_proxy: null });
+  const noValue = { ...clean, address: "6 st", market_value_proxy: null,
+    strategy_analysis: { central: {...common, status: "Requires listing or valuation verification"} } };
+  const rows = [good, weak, centralOnly, stale, blocked, noValue];
+  assert.deepEqual(acquisitionResults(rows, 0, 200_000, defaultExclusions, "recommended"), [good]);
+  assert.deepEqual(acquisitionResults(rows, 0, 200_000, defaultExclusions, "candidates"), [weak, centralOnly, stale]);
+  assert.deepEqual(selectOpportunities(rows, { ...defaultFilters, strategy: feasible, strategyBand: "both",
+    eligibility: "Provisionally eligible", verification: "required", anomaly: "flagged", evidence: "weak" }), [weak]);
+  const summary = summarizeListedStrategy(rows);
+  assert.equal(summary.central[feasible], 4);
+  assert.equal(summary.central[impossible], 1);
+  assert.equal(summarizeListedStrategy([{ ...blocked, strategy_analysis: {
+    central: blocked.strategy_analysis.central } }]).conservative[impossible], 1);
+  assert.equal(summary.central["Insufficient valuation evidence"], 1);
+  assert.equal(summary.both, 3);
+  for (const band of ["central", "conservative"]) {
+    assert.equal(Object.values(summary[band]).reduce((a, b) => a + b, 0), rows.length);
+  }
 });

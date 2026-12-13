@@ -1,4 +1,6 @@
-import type { Deal, ScanResult } from "./wholesaleAnalysisModel.ts";
+import type { Deal, ScanResult, ScenarioName } from "./wholesaleAnalysisModel.ts";
+import { assessAcquisition, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
+import type { Exclusion } from "./wholesaleAcquisitionModel.ts";
 
 export const marketSorts = {
   ranked: "Risk-adjusted rank",
@@ -9,6 +11,7 @@ export const marketSorts = {
   discount: "Required discount, low to high",
   optimization_discount: "Target-compliant discount",
   negotiation: "Listed-assignment seller discount",
+  preferenceGap: "Closest to preferred seller discount",
   shortfall: "Income shortfall, smallest first",
   flexibility: "Financial flexibility",
   days: "Days on market, longest first",
@@ -30,6 +33,10 @@ export type MarketFilters = {
   category: string; address: string; evidence: string; risk: string; sort: MarketSort;
   optimization?: string;
   strategy?: string;
+  strategyBand?: ScenarioName | "both";
+  eligibility?: string;
+  verification?: string;
+  anomaly?: string;
 };
 
 export const defaultFilters: MarketFilters = { category: "", address: "", evidence: "", risk: "", sort: "ranked" };
@@ -48,8 +55,36 @@ function compareNumber(left: number | null | undefined, right: number | null | u
   return descending ? right - left : left - right;
 }
 
-export function selectOpportunities(rows: Deal[], filters: MarketFilters) {
+const impossible = "Mathematically impossible under selected strategy";
+
+export function strategyOutcome(row: Deal, band: ScenarioName) {
+  const strategy = row.strategy_analysis?.[band];
+  const status = strategy?.mode === "listed_assignment" ? strategy.status : undefined;
+  if (row.market_value_proxy == null) {
+    const central = row.strategy_analysis?.central;
+    return central?.mode === "listed_assignment" && central.status === impossible ? impossible : "Insufficient valuation evidence";
+  }
+  if (strategy?.mode === "listed_assignment" && strategy.within_seller_preference &&
+      status === "Requires listing or valuation verification") return negotiationWithinPreference;
+  return status ?? "Requires listing or valuation verification";
+}
+
+export function summarizeListedStrategy(rows: Deal[]) {
+  const conservative: Record<string, number> = {};
+  const central: Record<string, number> = {};
+  let both = 0;
+  for (const row of rows) {
+    const down = strategyOutcome(row, "conservative"), base = strategyOutcome(row, "central");
+    conservative[down] = (conservative[down] ?? 0) + 1;
+    central[base] = (central[base] ?? 0) + 1;
+    if (down === negotiationWithinPreference && base === negotiationWithinPreference) both++;
+  }
+  return { conservative, central, both, total: rows.length };
+}
+
+export function selectOpportunities(rows: Deal[], filters: MarketFilters, exclusions: readonly Exclusion[] = defaultExclusions) {
   const query = filters.address.trim().toLowerCase();
+  const bands: ScenarioName[] = filters.strategyBand === "both" ? ["conservative", "central"] : [filters.strategyBand ?? "central"];
   const filtered = rows.filter(row =>
     (!query || row.address.toLowerCase().includes(query)) &&
     (!filters.category || row.category === filters.category) &&
@@ -57,9 +92,15 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters) {
     (!filters.optimization || row.optimization?.classification === filters.optimization ||
       row.optimization?.characteristics.includes(filters.optimization)) &&
     (!filters.strategy || (row.strategy_analysis?.central?.mode === "listed_assignment" &&
-      row.strategy_analysis.central.status === filters.strategy)) &&
+      bands.every(band => strategyOutcome(row, band) === filters.strategy))) &&
+    (!filters.anomaly || Boolean(row.listing_anomalies?.length) === (filters.anomaly === "flagged")) &&
     (!filters.risk || reviewFlag(row) === (filters.risk === "review")),
-  );
+  ).filter(row => {
+    if (!filters.eligibility && !filters.verification) return true;
+    const assessment = assessAcquisition(row, exclusions);
+    return (!filters.eligibility || assessment.eligibility === filters.eligibility) &&
+      (!filters.verification || assessment.verification === (filters.verification === "required"));
+  });
   if (filters.sort === "ranked") return filtered;
 
   const numericSort = {
@@ -71,13 +112,20 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters) {
   return filtered.sort((a, b) => {
     if (sort === "address") return a.address.localeCompare(b.address, "en", { numeric: true, sensitivity: "base" });
     if (sort === "risk") return Number(reviewFlag(b)) - Number(reviewFlag(a));
-    if (sort === "shortfall" || sort === "flexibility" || sort === "optimization_discount" || sort === "negotiation") {
+    if (sort === "shortfall" || sort === "flexibility" || sort === "optimization_discount" || sort === "negotiation" || sort === "preferenceGap") {
       const risk = Number(reviewFlag(a)) - Number(reviewFlag(b));
       if (risk) return risk;
-      if (sort === "negotiation") {
-        const left = a.strategy_analysis?.central, right = b.strategy_analysis?.central;
-        return compareNumber(left?.mode === "listed_assignment" ? left.required_seller_discount_pct : null,
-          right?.mode === "listed_assignment" ? right.required_seller_discount_pct : null, false);
+      if (sort === "negotiation" || sort === "preferenceGap") {
+        const value = (row: Deal) => {
+          const discounts = bands.map(band => {
+            const item = row.strategy_analysis?.[band];
+            if (item?.mode !== "listed_assignment" || item.required_seller_discount_pct == null) return null;
+            return sort === "preferenceGap" ? Math.abs(item.required_seller_discount_pct - item.max_seller_discount_pct)
+              : item.required_seller_discount_pct;
+          });
+          return discounts.some(value => value == null) ? null : Math.max(...discounts as number[]);
+        };
+        return compareNumber(value(a), value(b), false);
       }
       if (sort === "shortfall") return compareNumber(a.optimization?.criteria.net_income?.shortfall,
         b.optimization?.criteria.net_income?.shortfall, false);
