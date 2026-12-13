@@ -25,7 +25,7 @@ class ListingEvidenceTest(unittest.TestCase):
 
     def test_negation_ambiguity_and_conflicting_sources(self):
         signals, _, flags = evaluate({"isAuction": True, "remarks": "Not an auction. Not in foreclosure."})
-        self.assertEqual(signals, {("auction", "reported"), ("auction", "negated")})
+        self.assertEqual(signals, {("auction", "reported"), ("auction", "negated"), ("foreclosure_unspecified", "negated")})
         self.assertFalse(flags)
         signals, _, _ = evaluate({"remarks": "Possible auction. Pre-foreclosure. Assignment is not permitted."})
         self.assertEqual(signals, {("auction", "uncertain"), ("pre_foreclosure", "explicit"), ("non_assignable", "explicit")})
@@ -44,6 +44,20 @@ class ListingEvidenceTest(unittest.TestCase):
         self.assertFalse(signals)
         self.assertIn("monthly payment advertised", evaluate({"remarks": "Price shown is the monthly payment"})[1]["price_warnings"])
         self.assertIn("full purchase price unclear", evaluate({"remarks": "Contact agent for full price"})[1]["price_warnings"])
+
+    def test_rentcast_listing_type_preserves_source_and_uncertainty(self):
+        for raw, kind in (("Standard", "traditional"), ("Foreclosure", "foreclosure_unspecified"),
+                          ("New Construction", "new_construction"), ("Short Sale", "short_sale")):
+            signals, evidence, _ = evaluate({"listingType": raw})
+            self.assertEqual(signals, {(kind, "reported")})
+            self.assertEqual(evidence["provider_listing_type"], raw)
+            self.assertEqual(evidence["transactions"][0]["source"], "RentCast listingType")
+            self.assertFalse(evidence["remarks_available"])
+        signals, evidence, _ = evaluate({"listingType": "Unrecognized"})
+        self.assertFalse(signals)
+        self.assertEqual(evidence["provider_listing_type"], "Unrecognized")
+        signals, _, _ = evaluate({"listingType": "Foreclosure", "remarks": "Not in foreclosure."})
+        self.assertEqual(signals, {("foreclosure_unspecified", "reported"), ("foreclosure_unspecified", "negated")})
 
     def test_research_observations_and_price_history_are_attributed(self):
         _, evidence, _ = evaluate({

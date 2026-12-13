@@ -17,6 +17,14 @@ TRANSACTIONS = {
     "fractional": r"fractional ownership|partial (?:ownership|interest)",
 }
 TRANSACTION_FIELDS = ("saleType", "transactionType", "listingType")
+# RentCast listingType describes the listing. It does not establish current
+# ownership, foreclosure stage, or contractual assignability.
+PROVIDER_LISTING_TYPES = {
+    "standard": "traditional",
+    "foreclosure": "foreclosure_unspecified",
+    "new construction": "new_construction",
+    "short sale": "short_sale",
+}
 REMARK_FIELDS = ("description", "listingDescription", "remarks")
 REMARK_LIMIT = 8_000
 EXTENDED_EXPOSURE_DAYS = 90
@@ -93,6 +101,11 @@ def listing_evidence(listing, *, price, market_value, days_on_market):
 
     for field in TRANSACTION_FIELDS:
         value = _text(listing.get(field)).replace("_", " ")
+        if field == "listingType":
+            provider_kind = PROVIDER_LISTING_TYPES.get(value.casefold())
+            if provider_kind:
+                add(provider_kind, "RentCast listingType", f"{field}: {_text(listing.get(field))}", "reported")
+            continue
         for kind, pattern in TRANSACTIONS.items():
             if re.fullmatch(pattern, value, re.I):
                 add(kind, "source field", f"{field}: {value}", "reported")
@@ -121,8 +134,12 @@ def listing_evidence(listing, *, price, market_value, days_on_market):
         add("non_assignable", "source field", "assignable: false", "reported")
     if listing.get("assignable") is True:
         add("assignable", "source field", "assignable: true", "reported")
-    for _, observation in _observations(remarks, {"pending": AMBIGUOUS_FORECLOSURE}):
-        add("foreclosure_unspecified", "listing remarks", observation, "uncertain")
+    for match in re.finditer(AMBIGUOUS_FORECLOSURE, remarks, re.I):
+        context = _match_context(remarks, match)
+        add("foreclosure_unspecified", "listing remarks", match.group(),
+            "negated" if context == "negated" else "uncertain")
+        if len(transactions) >= 24:
+            break
 
     anomalies = [f"listing text: {name}" for name, _ in _observations(remarks, {**PRICE_PATTERNS, **OTHER_RISK})]
     if any(signal["kind"] == "auction" and signal["certainty"] in ("explicit", "uncertain") for signal in transactions):
@@ -159,5 +176,6 @@ def listing_evidence(listing, *, price, market_value, days_on_market):
             indicators.append({"kind": "price_reduction", "source": "listing price history",
                                "observation": f"Listed at ${previous:,.2f} on {day}; current ask ${price:,.2f}"})
     return {"transactions": transactions, "price_warnings": price_warnings, "indicators": indicators,
+            "provider_listing_type": _text(listing.get("listingType")) or None,
             "remarks_available": bool(remarks), "price_history_available": bool(dated_prices),
             "listing_status": _text(listing.get("status")), "listing_source": _text(listing.get("listingSource")) or None}, anomalies

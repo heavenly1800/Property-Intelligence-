@@ -91,6 +91,7 @@ export type StrategyAnalysis = { mode: "investor_value"; legacy: boolean } | {
   investor_buyer_ceiling: number | null; max_seller_contract_price: number | null;
   required_seller_reduction: number | null; required_seller_discount_pct: number | null;
   max_seller_discount_pct: number; wholesaler_expenses: number; target_net_income: number;
+  within_seller_preference?: boolean;
   expense_savings_at_preferred_seller_price: number | null;
   proposed: { negotiated_purchase_price: number; buyer_acquisition_price: number; assignment_fee: number;
     net_wholesale_income: number; investor_net_profit: number | null; investor_roi_pct: number | null;

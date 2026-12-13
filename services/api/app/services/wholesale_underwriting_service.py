@@ -390,6 +390,7 @@ def evaluate_strategy_case(asking, case, terms, repair, strategy: WholesaleStrat
         "max_buyer_acquisition_price": outcome["buyer_ceiling"], "investor_buyer_ceiling": investor_maximum,
         "max_seller_contract_price": seller_max, "required_seller_reduction": seller_discount,
         "required_seller_discount_pct": seller_discount_pct, "max_seller_discount_pct": strategy.max_seller_discount_rate * 100,
+        "within_seller_preference": seller_max is not None and seller_max >= preferred_floor,
         "wholesaler_expenses": terms.own_cost, "target_net_income": terms.target_fee,
         "expense_savings_at_preferred_seller_price": savings, "proposed": proposed,
     }
