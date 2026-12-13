@@ -7,6 +7,7 @@ import EmptyState from "../components/ui/EmptyState";
 import { ApiError, api } from "../lib/api";
 import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
+import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import { OptimizationDetails } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
@@ -166,7 +167,7 @@ function OpportunityCard({ row, result, exclusions, children }: { row: Deal; res
 }
 
 export default function WholesaleScanner() {
-  const { role } = useAuth();
+  const { role, organizationId } = useAuth();
   const [market, setMarket] = useWholesaleMarket();
   const { city, state, inputs, result, lastAssumptions, workspaces, budget, filters, resultsScroll,
     acquisitionView, exclusions, minimumPrice } = market;
@@ -256,7 +257,7 @@ export default function WholesaleScanner() {
   }
 
   if (savedRoute?.params.crmId) {
-    return <SavedWholesaleOpportunity key={savedRoute.params.crmId} propertyId={savedRoute.params.crmId} />;
+    return <SavedWholesaleOpportunity key={JSON.stringify([organizationId, savedRoute.params.crmId])} propertyId={savedRoute.params.crmId} />;
   }
   if (route) {
     const row = selectedDeal(result, route.params.propertyId ?? "");
@@ -285,7 +286,10 @@ export default function WholesaleScanner() {
         <h1>Wholesale Market Scanner</h1>
         <p>Screen cached listings, compare conservative returns, and save selected opportunities to your CRM.</p>
       </div>
-      <Link className="scanner-back" to="/properties">Acquisition pipeline →</Link>
+      <div className="scanner-card-actions">
+        <Link className="scanner-primary" to={savedOpportunitiesPath}>Saved Opportunities</Link>
+        <Link className="scanner-back" to="/properties">Acquisition pipeline →</Link>
+      </div>
     </header>
 
     <div className="scanner-discovery-grid">

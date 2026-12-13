@@ -5,6 +5,7 @@ from typing import Annotated
 from app.routers.wholesale_rentcast import fetch
 from app.core.auth import require_permission
 from app.infrastructure.database.supabase import service_supabase
+from app.infrastructure.database.wholesale_opportunity_repository import WholesaleOpportunityRepository
 from app.schemas.wholesale_opportunity import SaveOpportunityInput, ScanInput, UpdateOpportunityInput
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
 from app.services.repair_cost_service import RepairCostService
@@ -132,6 +133,13 @@ def save_to_crm(data: SaveOpportunityInput, request: Request):
     require_permission("property.create")
     ctx = require_permission("crm.manage")
     return save_opportunity(data, ctx.organization_id, ctx.user_id)
+
+
+@router.get('/opportunities')
+def saved_opportunities(request: Request):
+    local_only(request)
+    ctx = require_permission("crm.read")
+    return WholesaleOpportunityRepository.list_summaries(ctx.organization_id)
 
 
 @router.get('/opportunities/{property_id}')

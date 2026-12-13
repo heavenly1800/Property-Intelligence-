@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { savedOpportunitiesPath } from "../../pages/savedOpportunitiesModel";
 
 export default function Sidebar() {
   return (
@@ -31,6 +32,7 @@ export default function Sidebar() {
       <p><Link to="/properties" style={{color:"white"}}>Properties</Link></p>
 
       <p><Link to="/wholesale-scanner" style={{color:"white"}}>Wholesale Scanner</Link></p>
+      <p><Link to={savedOpportunitiesPath} style={{color:"white"}}>Saved Opportunities</Link></p>
       <p><Link to="/settings" style={{color:"white"}}>Settings</Link></p>
     </div>
   );

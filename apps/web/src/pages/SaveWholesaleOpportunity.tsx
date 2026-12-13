@@ -26,10 +26,12 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
   if (!available) return null;
 
   if (saved) return <div className="wholesale-save-result">
-    <span role="status">{saved.created ? "Saved to CRM" : "Already in your CRM"}</span>
+    <span role="status">{saved.created ? "Saved to CRM" : "Already linked to CRM"}</span>
     <Link to={saved.has_analysis ? savedAnalysisPath(saved.property_id) : crmPropertyPath(saved.property_id)}>
       {saved.has_analysis ? "Open saved analysis" : "Open existing CRM record"}
     </Link>
+    {notes?.draft && (!saved.created || notes.draft !== saved.submittedDraft) &&
+      <p>Draft underwriting changes must be saved from the saved analysis.</p>}
   </div>;
 
   async function save() {
@@ -42,7 +44,7 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
         screened_at: market.screened_at, assumptions,
         underwriting: notes?.draft, checklist: notes?.checked ?? [], note: combinedNote,
       });
-      onSaved(outcome);
+      onSaved({ ...outcome, submittedDraft: notes?.draft });
       setOpen(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not save this opportunity.");

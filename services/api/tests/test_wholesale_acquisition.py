@@ -16,6 +16,43 @@ from test_wholesale_valuation_v4 import listing, sale
 REVIEW_ITEM = "Review comparable sales"
 
 
+class SavedOpportunityListTest(unittest.TestCase):
+    def test_list_uses_request_client_and_scopes_every_page(self):
+        client = Mock()
+        query = client.table.return_value.select.return_value
+        ordered = query.eq.return_value.order.return_value.order.return_value
+        ordered.range.return_value.execute.side_effect = [
+            SimpleNamespace(data=[{"property_id": f"fixture-{index}"} for index in range(100)]),
+            SimpleNamespace(data=[{"property_id": "last"}]),
+        ]
+        with patch("app.infrastructure.database.wholesale_opportunity_repository.request_supabase", return_value=client), \
+                patch("app.infrastructure.database.wholesale_opportunity_repository.service_supabase") as service_client:
+            self.assertEqual(len(WholesaleOpportunityRepository.list_summaries("org-a")), 101)
+        self.assertEqual([call.args for call in query.eq.call_args_list],
+                         [("organization_id", "org-a"), ("organization_id", "org-a")])
+        self.assertEqual([call.args for call in ordered.range.call_args_list], [(0, 99), (100, 199)])
+        self.assertIn("property:properties!inner(address,city,state,workflow_stage)",
+                      client.table.return_value.select.call_args.args[0])
+        service_client.table.assert_not_called()
+
+    def test_list_requires_crm_read_and_uses_authorized_organization(self):
+        app = FastAPI()
+        app.include_router(wholesale_scanner_router.router)
+        with TestClient(app) as client, patch.object(wholesale_scanner_router, "local_only"), \
+                patch.object(wholesale_scanner_router, "require_permission") as permission, \
+                patch.object(WholesaleOpportunityRepository, "list_summaries", return_value=[]) as listing:
+            permission.side_effect = HTTPException(403, "Permission required")
+            self.assertEqual(client.get("/wholesale-scanner/opportunities").status_code, 403)
+            listing.assert_not_called()
+            permission.side_effect = None
+            permission.return_value = SimpleNamespace(organization_id="org-a")
+            response = client.get("/wholesale-scanner/opportunities?organization_id=org-b")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), [])
+            permission.assert_called_with("crm.read")
+            listing.assert_called_once_with("org-a")
+
+
 class WholesaleAcquisitionTest(unittest.TestCase):
     def setUp(self):
         self.subject = listing(

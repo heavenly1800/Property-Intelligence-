@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AcquisitionCrmSection from "../components/property-detail/AcquisitionCrmSection";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
+import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
-import { canManageAcquisition, crmPropertyPath, scanAssumptions, scannerDefaults, scannerPath, usd } from "./wholesaleAnalysisModel";
+import { canManageAcquisition, crmPropertyPath, scanAssumptions, scannerDefaults, usd } from "./wholesaleAnalysisModel";
 import type { SavedOpportunity, WorkspaceNotes } from "./wholesaleAnalysisModel";
 
 function notesFrom(record: SavedOpportunity): WorkspaceNotes {
@@ -44,28 +45,32 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
       });
       setRecord(response);
       setNotes(current => current === submitted ? { ...notesFrom(response), research: current.research } : current);
-      setMessage("Underwriting and checklist saved.");
+      setMessage(`Underwriting and checklist saved as revision ${response.version}.`);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Underwriting could not be saved.");
+      setError(failure instanceof ApiError && failure.status === 409
+        ? "Revision conflict. Your changes are still a draft. Reopen the saved analysis to review the latest revision before saving again."
+        : failure instanceof Error ? failure.message : "Underwriting could not be saved.");
     } finally {
       setSaving(false);
     }
   }
 
   if (!record) return <main className="acquisition-workspace wholesale-workspace">
-    <Link to={scannerPath}>Back to market scanner</Link><h1>Saved wholesale analysis</h1>
+    <Link to={savedOpportunitiesPath}>Saved Opportunities</Link><h1>Saved wholesale analysis</h1>
     {loading ? <p role="status">Loading saved opportunity…</p> : <p role="alert">{error}</p>}
     <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
   </main>;
 
   const market = record.market_snapshot;
-  const changed = notes.draft !== record.current_underwriting.assumptions || notes.checked !== record.checklist;
+  const changed = JSON.stringify(notes.draft) !== JSON.stringify(record.current_underwriting.assumptions)
+    || JSON.stringify(notes.checked) !== JSON.stringify(record.checklist);
 
   return <WholesalePropertyAnalysis row={market.row} market={market} comps={market.comparables}
     assumptions={market.underwriting_inputs ?? scanAssumptions(scannerDefaults)} notes={notes}
     updateNotes={update => setNotes(update)} stored={record.current_underwriting} editable={editable} crmPropertyId={propertyId}
     actions={<>
       <div className="wholesale-actions">
+        <Link to={savedOpportunitiesPath}>Saved Opportunities</Link>
         <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
         {editable && <button className="wholesale-button" type="button" disabled={saving || !changed} onClick={() => void save()}>
           {saving ? "Saving…" : "Save underwriting changes"}
@@ -74,6 +79,8 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
           {showCrm ? "Hide acquisition CRM" : "Manage acquisition"}
         </button>}
       </div>
+      <p>Persisted revision {record.version} · Saved central rehab {usd(record.current_underwriting.results.scenarios.central.rehab_cost)}.</p>
+      {changed && <p role="status">Unsaved underwriting or checklist changes.</p>}
       <details className="wholesale-details">
         <summary>Original import and underwriting</summary>
         <p>Original strategy {record.original_underwriting.assumptions.strategy?.mode === "listed_assignment"

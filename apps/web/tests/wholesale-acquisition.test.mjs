@@ -3,6 +3,19 @@ import test from "node:test";
 import { acquisitionCounts, acquisitionResults, assessAcquisition, defaultExclusions, researchNote,
   researchReadiness, researchTopics } from "../src/pages/wholesaleAcquisitionModel.ts";
 import { defaultFilters, resultPage, selectOpportunities, summarizeListedStrategy } from "../src/pages/wholesaleMarketModel.ts";
+import { filterSaved, savedStrategy } from "../src/pages/savedOpportunitiesModel.ts";
+
+test("saved opportunity filters compose and legacy snapshots keep their strategy", () => {
+  const older = { property_id: "legacy", updated_at: "2026-12-10T09:00:00Z", strategy: null,
+    property: { address: "10 Oak", city: "Toledo", state: "OH" } };
+  const recent = { ...older, property_id: "listed", updated_at: "2026-12-11T09:00:00Z", strategy: "listed_assignment" };
+  const other = { ...recent, property_id: "other", property: { address: "22 Oak", city: "Cleveland", state: "OH" } };
+  assert.equal(savedStrategy(older), "Legacy investor-value assignment");
+  assert.deepEqual(filterSaved([older, recent, other], "oak", "Toledo, OH", "", true), [recent, older]);
+  assert.deepEqual(filterSaved([recent, older, other], " OAK ", "", "", false), [older, recent, other]);
+  assert.deepEqual(filterSaved([older, recent, other], "10", "Toledo, OH", savedStrategy(recent), true), [recent]);
+  assert.deepEqual(filterSaved([older], "missing", "", "", true), []);
+});
 
 const clean = {
   address: "10 Main St", property_type: "Single Family", asking_price: 98_000, market_value_proxy: 180_000,
