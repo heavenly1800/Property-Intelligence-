@@ -67,7 +67,7 @@ def create_app() -> FastAPI:
         logging.getLogger("property_intelligence").info(json.dumps({
             "event": "startup",
             "version": settings.APP_VERSION,
-            "build_id": settings.BUILD_ID,
+            "build_id": settings.build_id,
             "environment": settings.APP_ENV,
             "docs_enabled": settings.docs_enabled,
             "configured_origins_count": len(settings.frontend_origins),
@@ -109,7 +109,7 @@ def create_app() -> FastAPI:
 
     @application.get("/health/version")
     async def health_version():
-        return {"version": settings.APP_VERSION, "environment": settings.APP_ENV, "build_id": settings.BUILD_ID}
+        return {"version": settings.APP_VERSION, "environment": settings.APP_ENV, "build_id": settings.build_id}
 
     for router in ROUTERS:
         application.include_router(router)

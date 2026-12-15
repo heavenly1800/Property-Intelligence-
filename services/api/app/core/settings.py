@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,9 @@ class Settings(BaseSettings):
     APP_ENV: Literal["development", "test", "staging", "production"] = "development"
     APP_VERSION: str = "0.1.0"
     BUILD_ID: str = "local"
+    RENDER_GIT_BRANCH: str = ""
+    RENDER_GIT_COMMIT: str = ""
+
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
     FRONTEND_ORIGINS: str = ""
@@ -105,6 +109,14 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
+
+    @property
+    def build_id(self) -> str:
+        if self.APP_ENV == "staging" and self.RENDER_GIT_BRANCH:
+            if self.RENDER_GIT_BRANCH == "staging" and re.fullmatch(r"[0-9a-f]{40}", self.RENDER_GIT_COMMIT):
+                return self.RENDER_GIT_COMMIT
+            return "unknown"
+        return self.BUILD_ID
 
     @property
     def is_deployed(self) -> bool:
