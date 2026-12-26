@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Dashboard from "./pages/Dashboard";
+import DashboardLayout from "./components/layout/DashboardLayout";
 import WholesaleScanner from "./pages/WholesaleScanner";
 import SavedOpportunities from "./pages/SavedOpportunities";
 import { savedOpportunitiesPath } from "./pages/savedOpportunitiesModel";
@@ -34,7 +35,7 @@ export default function App() {
 
         <Route
           path="/properties/:id"
-          element={<ProtectedRoute><PropertyDetail /></ProtectedRoute>}
+          element={<ProtectedRoute><DashboardLayout fullBleed><PropertyDetail /></DashboardLayout></ProtectedRoute>}
         />
 
         <Route
@@ -48,8 +49,8 @@ export default function App() {
         />
         <Route path="/share" element={<ProtectedRoute><Share /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
-      <Route path="/wholesale-scanner/*" element={<ProtectedRoute><WholesaleScanner /></ProtectedRoute>} />
-      <Route path={savedOpportunitiesPath} element={<ProtectedRoute><SavedOpportunities /></ProtectedRoute>} />
+      <Route path="/wholesale-scanner/*" element={<ProtectedRoute><DashboardLayout fullBleed><WholesaleScanner /></DashboardLayout></ProtectedRoute>} />
+      <Route path={savedOpportunitiesPath} element={<ProtectedRoute><DashboardLayout fullBleed><SavedOpportunities /></DashboardLayout></ProtectedRoute>} />
       </Routes>
       </WholesaleMarketSession>
     </BrowserRouter>

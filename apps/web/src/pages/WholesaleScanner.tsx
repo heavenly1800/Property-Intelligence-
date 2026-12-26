@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useMatch } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -190,7 +190,7 @@ export default function WholesaleScanner() {
   const route = useMatch(analysisPattern);
   const savedRoute = useMatch(savedAnalysisPattern);
   const showingAnalysis = Boolean(route || savedRoute);
-  const allowedLive = budget === null || (budget.live_enabled && budget.remaining > 0);
+  const allowedLive = budget !== null && budget.live_enabled && budget.remaining > 0;
   const liveMode = allowedLive && allowLive;
   const editable = canManageAcquisition(role);
 
@@ -200,6 +200,15 @@ export default function WholesaleScanner() {
       setMarket(current => ({ ...current, resultsScroll: null }));
     }
   }, [showingAnalysis, resultsScroll, setMarket]);
+
+  useEffect(() => {
+    if (budget !== null || showingAnalysis) return;
+    let active = true;
+    void api.get<Budget>("/wholesale-scanner/status").then(updated => {
+      if (active) setMarket(current => ({ ...current, budget: updated }));
+    }, () => { if (active) setBudgetError("Unable to check the budget. Retry before live discovery."); });
+    return () => { active = false; };
+  }, [budget, showingAnalysis, setMarket]);
 
   function filter<K extends keyof MarketFilters>(key: K, value: MarketFilters[K]) {
     setMarket(current => ({ ...current, page: 0, filters: { ...current.filters, [key]: value } }));
@@ -283,8 +292,9 @@ export default function WholesaleScanner() {
     <Link className="scanner-back" to="/">← Dashboard</Link>
     <header className="workspace-header">
       <div>
+        <p className="scanner-kicker">Market intelligence / Discover</p>
         <h1>Wholesale Market Scanner</h1>
-        <p>Screen cached listings, compare conservative returns, and save selected opportunities to your CRM.</p>
+        <p>Discover listings, compare conservative returns, and save selected opportunities to your acquisition pipeline.</p>
       </div>
       <div className="scanner-card-actions">
         <Link className="scanner-primary" to={savedOpportunitiesPath}>Saved Opportunities</Link>
@@ -294,6 +304,7 @@ export default function WholesaleScanner() {
 
     <div className="scanner-discovery-grid">
       <section className="command-card" aria-labelledby="market-search-title">
+        <p className="scanner-kicker">01 / Search criteria</p>
         <h2 id="market-search-title">Market discovery</h2>
         <form onSubmit={event => { event.preventDefault(); void scan(); }}>
           <div className="scanner-search-fields">
@@ -347,17 +358,19 @@ export default function WholesaleScanner() {
               onChange={event => setAllowLive(event.target.checked)} /> Authorize live market discovery</label>
           </div>
           <p className="scanner-muted">{liveMode ? "Confirmation is required. At most two uncached requests." :
-            !allowedLive ? "Live discovery unavailable. Cached markets can still be searched." : "Cache-only search uses zero provider requests."}</p>
+            !allowedLive ? "Live discovery unavailable until the budget is verified and enabled. Cached markets still work." : "Cache-only search uses zero provider requests. Live mode retrieves missing market pages only."}</p>
         </form>
         {error && <p className="scanner-error" role="alert">{error}</p>}
         <p className="scanner-muted" role="status">{busy ? "Searching market…" : error ? "Search unsuccessful." : result ? `${result.screened} properties screened.` : ""}</p>
       </section>
       <aside className="command-card scanner-budget" aria-labelledby="market-budget-title">
+        <p className="scanner-kicker">Data allowance</p>
         <h2 id="market-budget-title">API budget</h2>
         {budget ? <>
           <strong>{budget.remaining}</strong><p>requests remaining</p>
+          <progress className="scanner-allowance" aria-label="Remaining API requests" max={budget.cap} value={budget.remaining}/>
           <p className="scanner-muted">{budget.reserved} of {budget.cap} reserved · {budget.live_enabled ? "Live switch enabled" : "Live switch disabled"}</p>
-        </> : <p>Check the budget or run a cached search to view the remaining allowance.</p>}
+        </> : <p>Checking your remaining allowance. Live mode stays off until the budget is known.</p>}
         <button type="button" className="wholesale-button" disabled={busy || budgetBusy} onClick={() => void checkBudget()}>
           {budgetBusy ? "Checking…" : "Check API budget"}
         </button>

@@ -74,6 +74,7 @@ function Workspace() {
       <Link className="scanner-back" to={scannerPath}>Wholesale Scanner</Link>
     </div>
     <header className="workspace-header"><div>
+      <p className="scanner-kicker">Market intelligence / Research</p>
       <h1>Saved Opportunities</h1>
       <p>Reopen saved underwriting and CRM research. Prices, valuations and evidence come from saved snapshots. Verify current listing terms independently.</p>
     </div></header>
