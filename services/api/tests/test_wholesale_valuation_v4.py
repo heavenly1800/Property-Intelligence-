@@ -108,6 +108,50 @@ class WeightedValuationTest(unittest.TestCase):
 
 
 class WholesaleAnalysisTest(unittest.TestCase):
+    def test_listing_contact_is_provider_representative_only(self):
+        rows, _ = analyze([listing(listingAgent={"name": "Example Agent", "phone": "(555) 555-0101",
+            "email": "agent@example.test"}, listingOffice={"name": "Example Office",
+            "phone": "invalid", "email": "javascript:invalid"}, owner={"name": "Not a listing contact"})], [])
+        self.assertEqual(rows[0]["listing_contacts"], [
+            {"role": "Listing agent", "name": "Example Agent", "phone": "(555) 555-0101", "email": "agent@example.test"},
+            {"role": "Listing brokerage", "name": "Example Office", "phone": None, "email": None},
+        ])
+
+    def test_automatic_rehab_uses_size_and_regional_assumptions(self):
+        rows, _ = analyze([
+            listing(id="small", formattedAddress="Small", bathrooms=1),
+            listing(id="large", formattedAddress="Large", squareFootage=2000, bathrooms=3),
+            listing(id="local", formattedAddress="Local", state="CA", county="San Bernardino", bathrooms=1),
+        ], [], auto_repair=True, target_fee=0)
+        by_address = {row["address"]: row for row in rows}
+        small, large, local = (by_address[name] for name in ("Small", "Large", "Local"))
+        self.assertGreater(large["rehab_assumption"], small["rehab_assumption"])
+        self.assertGreater(local["rehab_assumption"], small["rehab_assumption"])
+        self.assertEqual(small["rehab_estimate_basis"], "automatic_screening_allowance")
+        self.assertIn("National", small["rehab_estimate_evidence"]["profile"])
+        self.assertIn("San Bernardino", local["rehab_estimate_evidence"]["profile"])
+        self.assertIn("not live bids", small["rehab_estimate_evidence"]["basis"])
+        self.assertEqual(small["property_condition"], "unknown")
+        self.assertEqual(small["rehab_assumption"], small["rehab_scenarios"]["central"])
+
+    def test_optional_target_has_no_division_by_zero_and_retains_repair_override(self):
+        rows, _ = analyze([listing()], [sale(i) for i in (1, 2, 3)],
+                          repair=17_500, auto_repair=False, target_fee=0)
+        row = rows[0]
+        self.assertEqual(row["rehab_assumption"], 17_500)
+        self.assertEqual(row["target_net_income"], 0)
+        self.assertEqual(row["rehab_estimate_basis"], "underwriting_assumption")
+        self.assertIsNotNone(row["risk_adjusted_score"])
+        self.assertIsNotNone(row["net_assignment_at_asking_proxy"])
+
+    def test_auto_rehab_initial_underwriting_preserves_screened_allowance(self):
+        from app.services.wholesale_opportunity_service import initial_underwriting
+        a = assumptions(auto_repair=True, target_fee=0)
+        rows, _ = wholesale_engine.analyze([listing()], [sale(i) for i in (1, 2, 3)], a, today=TODAY)
+        draft = initial_underwriting(rows[0], a)
+        self.assertEqual(draft.rehab_allowance, rows[0]["rehab_assumption"])
+        self.assertEqual(draft.terms.target_fee, 0)
+
     def test_filters_duplicates_outliers_grouped_sales_and_incompatible_records(self):
         valid = [sale(index) for index in (1, 2, 3)]
         sales = valid + [
@@ -217,7 +261,7 @@ class WholesaleAnalysisTest(unittest.TestCase):
 
 
 class WholesaleScannerCompatibilityTest(unittest.TestCase):
-    def scan(self, *, cache_miss=False):
+    def scan(self, *, cache_miss=False, **fields):
         today = date.today()
         page = {"city": "Fixture", "state": "OH", "propertyType": "Single Family", "limit": 500}
         sold = [sale(i, day=today) for i in range(1, 6)]
@@ -255,7 +299,7 @@ class WholesaleScannerCompatibilityTest(unittest.TestCase):
                 patch.object(wholesale_scanner_router, "service_supabase", database), \
                 patch.object(wholesale_rentcast, "service_supabase", database), \
                 patch.object(wholesale_rentcast, "build_opener", side_effect=AssertionError("external request")) as opener:
-            result = TestClient(app).post("/wholesale-scanner/scan", json={"city": "Fixture", "state": "oh"})
+            result = TestClient(app).post("/wholesale-scanner/scan", json={"city": "Fixture", "state": "oh", **fields})
         self.assertEqual([c.args for c in permission.call_args_list], [("analysis.read",), ("analysis.manage",)])
         database.rpc.assert_not_called()
         opener.assert_not_called()
@@ -287,6 +331,16 @@ class WholesaleScannerCompatibilityTest(unittest.TestCase):
                             .split()).issubset(data["comparables"][0]))
         self.assertTrue(data["comparables"][0]["sale_date"].endswith("T12:30:00Z"))
         self.assertAlmostEqual(sum(comp["valuation_weight"] for comp in data["comparables"]), 1)
+
+    def test_automatic_repair_and_no_minimum_income_in_cached_route(self):
+        response = self.scan(auto_repair=True, target_fee=0, allow_live=False)
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["requests_made"], 0)
+        self.assertEqual(data["budget"]["remaining"], 38)
+        self.assertEqual(data["underwriting_inputs"]["target_fee"], 0)
+        self.assertTrue(data["underwriting_inputs"]["auto_repair"])
+        self.assertEqual(data["rows"][0]["rehab_estimate_basis"], "automatic_screening_allowance")
 
     def test_cache_miss_without_consent_never_reserves_or_contacts_provider(self):
         response = self.scan(cache_miss=True)

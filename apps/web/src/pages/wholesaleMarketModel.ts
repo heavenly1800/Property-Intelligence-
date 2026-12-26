@@ -4,6 +4,7 @@ import type { Exclusion } from "./wholesaleAcquisitionModel.ts";
 
 export const marketSorts = {
   ranked: "Risk-adjusted rank",
+  potential: "Conservative net at preferred negotiation terms",
   downside: "Conservative net income",
   central: "Central net income",
   evidence: "Comparable evidence",
@@ -48,6 +49,23 @@ export function reviewFlag(row: Deal) {
 
 export function evidenceQuality(row: Deal) {
   return row.comparable_evidence_quality ?? row.comp_quality;
+}
+
+/** Hypothetical net at the maximum seller discount the user is prepared to request.
+ *  Never interpret this as a prediction that a seller will agree. */
+export function preferredNegotiationNet(row: Deal, band: ScenarioName): number | null {
+  const strategy = row.strategy_analysis?.[band];
+  if (strategy?.mode !== "listed_assignment") {
+    return band === "conservative" ? row.downside_net : band === "central" ? row.net_assignment_at_asking_proxy : row.upside_net;
+  }
+  const value = strategy.max_buyer_acquisition_price;
+  const price = strategy.reference_asking_price;
+  const discount = strategy.max_seller_discount_pct;
+  const cost = strategy.wholesaler_expenses;
+  if (value == null || row.market_value_proxy == null || ![value, price, discount, cost].every(Number.isFinite)
+    || value < 0 || price <= 0 || discount < 0 || discount > 100 || cost < 0) return null;
+  const sellerFloor = Math.max(1, Math.ceil(price * (1 - discount / 100) * 100 - 1e-8) / 100);
+  return value - sellerFloor - cost;
 }
 
 function compareNumber(left: number | null | undefined, right: number | null | undefined, descending: boolean) {
@@ -111,6 +129,7 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters, exclus
   const sort = filters.sort;
   return filtered.sort((a, b) => {
     if (sort === "address") return a.address.localeCompare(b.address, "en", { numeric: true, sensitivity: "base" });
+    if (sort === "potential") return compareNumber(preferredNegotiationNet(a, "conservative"), preferredNegotiationNet(b, "conservative"), true);
     if (sort === "risk") return Number(reviewFlag(b)) - Number(reviewFlag(a));
     if (sort === "shortfall" || sort === "flexibility" || sort === "optimization_discount" || sort === "negotiation" || sort === "preferenceGap") {
       const risk = Number(reviewFlag(a)) - Number(reviewFlag(b));

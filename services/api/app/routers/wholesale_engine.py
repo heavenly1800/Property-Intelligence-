@@ -1,6 +1,7 @@
 """Offline wholesale screening, valuation, and underwriting."""
 
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -20,6 +21,7 @@ from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTer
 from app.schemas.wholesale_strategy import ListingReference
 from app.services.wholesale_underwriting_service import bundled_rehab, evaluate_strategy_case
 from app.services.wholesale_listing_evidence import listing_evidence
+from app.services.wholesale_screening_rehab import estimate_screening_rehab
 
 NEIGHBORHOOD_RADII = (0.5, 1, 2, MAX_DISTANCE_MILES)
 MAX_COMPARABLES = 8
@@ -89,6 +91,23 @@ def listing_url(record):
     except ValueError:
         pass
     return None
+
+
+def listing_contacts(record):
+    """Provided listing representatives only; no inferred property owners."""
+    contacts = []
+    for key, role in (("listingAgent", "Listing agent"), ("listingOffice", "Listing brokerage")):
+        entry = record.get(key)
+        if not isinstance(entry, dict):
+            continue
+        name = record_text(entry.get("name"))[:160] or None
+        phone = record_text(entry.get("phone"))
+        email = record_text(entry.get("email"))
+        phone = phone if re.fullmatch(r"[+0-9(). -]{7,30}", phone) and len(re.sub(r"\D", "", phone)) >= 7 else None
+        email = email if len(email) <= 254 and re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email) else None
+        if name or phone or email:
+            contacts.append({"role": role, "name": name, "phone": phone, "email": email})
+    return contacts
 
 
 def nonnegative_number(value):
@@ -277,7 +296,7 @@ def rank_rows(rows, target):
             discount = 100 if discount is None else discount
             # Bounded downside, evidence, discount and completeness contributions.
             # Upside and central fees never contribute to the score.
-            profit = (1 + min(1, max(-1, downside / target))) / 2
+            profit = (1 + min(1, max(-1, downside / (target or 10_000)))) / 2
             complete = 1 - len(row["missing_listing_fields"]) / len(MISSING_FIELD_LABELS)
             score = max(0, 45 * profit + 0.35 * row["comparable_evidence_score"]
                         + 10 * (1 - discount / 100) + 10 * complete - min(30, 10 * len(anomalies)))
@@ -286,7 +305,7 @@ def rank_rows(rows, target):
                 # that miss even the central discount screen with the nonviable rows.
                 central_discount = row["required_seller_discount_pct"]
                 category = "Verification required" if central_discount is not None and central_discount <= 30 else "Not viable under assumptions"
-            elif downside >= target:
+            elif downside > 0 and downside >= target:
                 category = "Meets target provisionally"
             elif downside > 0:
                 category = "Positive but below target"
@@ -370,6 +389,7 @@ def analyze(listings, sales, a, *, today=None):
             "county": record_text(listing.get("county")) or None,
             "zip_code": record_text(listing.get("zipCode")) or None,
             "listing_source_url": listing_url(listing),
+            "listing_contacts": listing_contacts(listing),
             "listing_last_seen_at": listing_date(listing.get("lastSeenDate")),
             "listing_reference": reference_from_listing(listing.get("lastSeenDate")).model_dump(mode="json"),
             "asking_price": price,
@@ -399,7 +419,15 @@ def analyze(listings, sales, a, *, today=None):
             "flags": "; ".join(flags),
             "listing_search_url": "https://www.google.com/search?" + urlencode({"q": address + " real estate listing"}),
         }
-        apply_underwriting(row, a.repair, terms, a.strategy, today=today)
+        rehab_allowance = a.repair
+        if a.auto_repair:
+            rehab_allowance, rehab_evidence = estimate_screening_rehab(
+                sqft, subject["bathrooms"], row["state"] or a.state, row["county"] or "",
+            )
+        apply_underwriting(row, rehab_allowance, terms, a.strategy, today=today)
+        if a.auto_repair:
+            row["rehab_estimate_basis"] = "automatic_screening_allowance"
+            row["rehab_estimate_evidence"] = rehab_evidence
         rows.append(row)
 
         weights = valuation["weights"] or [None] * len(matches)

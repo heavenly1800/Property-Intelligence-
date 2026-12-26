@@ -195,6 +195,12 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       <div className="workspace-primary">
         <fieldset className="wholesale-controls-frame" disabled={!editable}>
           <UnderwritingControls draft={draft} setDraft={setDraft} restore={() => setDraft(current => restoreMarketValues(current, row))} />
+          {row.rehab_estimate_evidence && <section className="command-card">
+            <h2>Initial automatic rehabilitation allowance</h2>
+            <p>{usd(row.rehab_assumption)} · {row.rehab_estimate_evidence.profile} · {row.rehab_estimate_evidence.effective_date}</p>
+            <p>{row.rehab_estimate_evidence.basis}</p>
+            {row.rehab_estimate_evidence.bathroom_count_assumed && <p>Bathroom count unknown; one bath assumed for screening.</p>}
+          </section>}
           <RehabilitationControls row={row} market={market} draft={draft} setDraft={setDraft} result={result} />
         </fieldset>
         <section className="command-card" aria-labelledby="wholesale-finances" aria-busy={pending}>
@@ -232,6 +238,15 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
               </table></div>
             </details>
           </> : <p>Enter usable assumptions to calculate financial scenarios.</p>}
+        </section>
+        <section className="command-card" aria-labelledby="listing-contacts">
+          <h2 id="listing-contacts">Seller’s listing contacts</h2>
+          <p>From the cached listing, if supplied. These are listing representatives, not verified owners. Confirm current contact details before outreach.</p>
+          {row.listing_contacts?.length ? row.listing_contacts.map((contact, index) =>
+            <div key={index}><strong>{contact.role}{contact.name ? " · " + contact.name : ""}</strong>
+              {contact.phone && <p>Phone: {contact.phone}</p>}
+              {contact.email && <p>Email: {contact.email}</p>}
+            </div>) : <p>No listing contact was supplied. Open the listing to look for the seller’s representative.</p>}
         </section>
         <section className="command-card" aria-labelledby="wholesale-comps">
           <h2 id="wholesale-comps">Comparable sales</h2>

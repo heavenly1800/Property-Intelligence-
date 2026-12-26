@@ -4,6 +4,7 @@ import { Link, useMatch } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useWholesaleMarket } from "../context/WholesaleMarketSession";
 import EmptyState from "../components/ui/EmptyState";
+import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { ApiError, api } from "../lib/api";
 import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
@@ -21,17 +22,17 @@ import {
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
 import {
-  categories, defaultFilters, evidenceQuality, marketSorts, resultPage, resultState, reviewFlag, selectOpportunities, summarizeListedStrategy, summarizeMarket,
+  categories, defaultFilters, evidenceQuality, marketSorts, preferredNegotiationNet, resultPage, resultState, reviewFlag, selectOpportunities, summarizeListedStrategy, summarizeMarket,
 } from "./wholesaleMarketModel";
 import type { MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import "./WholesaleScanner.css";
 
-const labels: Record<Exclude<keyof ScannerAssumptions, "strategy">, string> = {
-  max_price: "Maximum asking price ($)", repair: "Central rehabilitation budget ($)", holding: "Holding and financing ($)",
+const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair">, string> = {
+  max_price: "Maximum asking price ($)", repair: "Manual rehabilitation budget ($)", holding: "Holding and financing ($)",
   buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)",
-  own_cost: "Wholesaler expenses ($)", target_fee: "Target net wholesale income ($)",
+  own_cost: "Wholesaler expenses ($)", target_fee: "Minimum net wholesale income ($, optional)",
 };
-const primaryFinancialInputs = ["target_fee", "repair"] as const;
+const primaryFinancialInputs = ["target_fee"] as const;
 const optimizationFilters = ["Near target", "Negotiation opportunity", "Cost-sensitive opportunity", "Potentially salvageable"];
 
 function freshnessDate(value: string | null | undefined) {
@@ -121,8 +122,13 @@ function OpportunityCard({ row, result, exclusions, children }: { row: Deal; res
       <div><span>Comparable evidence</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
         {row.comparable_evidence_score != null && ` · ${row.comparable_evidence_score}/100`}</strong></div>
     </div>
+    {listed && <div className="scanner-price-line"><div><span>Conservative potential at {strategy.max_seller_discount_pct}% seller discount</span>
+      <strong>{usd(preferredNegotiationNet(row, "conservative"))}</strong></div>
+      <div><span>Central potential at same discount</span><strong>{usd(preferredNegotiationNet(row, "central"))}</strong></div></div>}
+    {listed && <p className="scanner-muted">Hypothetical net if the preferred discount is achieved; not a prediction of seller acceptance or verified profit.</p>}
     <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    {row.rehab_scenarios && <p className="scanner-muted">Rehab assumption · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
+    {row.rehab_scenarios && <p className="scanner-muted">{row.rehab_estimate_evidence ? "Automatic rehab screening allowance" : "Rehab assumption"} · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
+    {row.rehab_estimate_evidence && <details><summary>Renovation estimate basis</summary><p>{row.rehab_estimate_evidence.profile} · {row.rehab_estimate_evidence.effective_date}</p><p>{row.rehab_estimate_evidence.basis}</p></details>}
     {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
     {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Weak comparable evidence. Verify resale value before relying on the modeled path.</p>}
     <details>
@@ -175,11 +181,10 @@ export default function WholesaleScanner() {
     minimumPrice >= 0 && inputs.max_price > 0 && minimumPrice <= inputs.max_price;
   function primaryInput(key: "max_price" | typeof primaryFinancialInputs[number]) {
     return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
-      <input required disabled={busy} type="number" min={key === "repair" ? 0 : 1} max={100000000}
-        step="any" value={inputs[key]} onChange={event => {
-          const value = Number(event.target.value);
-          setMarket(current => ({ ...current, page: 0, inputs: { ...current.inputs, [key]: value } }));
-        }} />
+      <FormattedNumberInput required={key === "max_price"} disabled={busy} min={key === "max_price" ? 1 : 0} max={100000000}
+        emptyWhenZero={key === "target_fee"} placeholder={key === "target_fee" ? "No minimum target" : undefined} value={inputs[key]} onValueChange={value =>
+          setMarket(current => ({ ...current, page: 0, inputs: { ...current.inputs, [key]: value ?? 0 } }))
+        } />
     </label>;
   }
   const [busy, setBusy] = useState(false);
@@ -233,8 +238,8 @@ export default function WholesaleScanner() {
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
-        filters: current.lastAssumptions.strategy?.mode === assumptions.strategy?.mode ? current.filters
-          : { ...current.filters, strategy: "" },
+        filters: { ...current.filters, ...(current.lastAssumptions.strategy?.mode === assumptions.strategy?.mode ? {} : { strategy: "" }),
+          ...(assumptions.target_fee === 0 ? { sort: "potential" as const } : {}) },
       }));
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 409 && !liveMode
@@ -319,17 +324,26 @@ export default function WholesaleScanner() {
             {primaryInput("max_price")}
             <div className="scanner-primary-assumptions">
               <label className="wholesale-field"><span>Minimum asking price ($)</span>
-                <input type="number" min={0} max={Math.max(0, inputs.max_price)} step="any" value={minimumPrice || ""}
-                  placeholder="No minimum" onChange={event => {
-                    const value = Number(event.target.value);
-                    setMarket(current => ({ ...current, page: 0, minimumPrice: value }));
-                  }} />
+                <FormattedNumberInput min={0} max={Math.max(0, inputs.max_price)} value={minimumPrice} emptyWhenZero
+                  placeholder="No minimum" onValueChange={value =>
+                    setMarket(current => ({ ...current, page: 0, minimumPrice: value ?? 0 }))
+                  } />
               </label>
               {primaryFinancialInputs.map(primaryInput)}
             </div>
           </div>
           {!validPriceBounds && <p role="alert" className="scanner-error">Enter a positive maximum at least as high as the minimum.</p>}
           <p className="scanner-muted">Market coverage · Single family listings</p>
+          <p className="scanner-muted">Leave the income target blank to explore potential profits without a minimum. Results rank by conservative projected net at the preferred negotiation terms (or at asking for investor-value screening); seller acceptance is not predicted.</p>
+          <details className="wholesale-details"><summary>Rehabilitation budget · {inputs.auto_repair ? "Automatic screening" : "Manual override"}</summary>
+            <label><input type="checkbox" checked={Boolean(inputs.auto_repair)} disabled={busy}
+              onChange={event => { const auto_repair = event.target.checked; setMarket(current => ({ ...current, inputs: { ...current.inputs, auto_repair } })); }} /> Estimate for each property automatically</label>
+            {inputs.auto_repair ? <p className="scanner-muted">Uses property size, baths and available regional cost assumptions for a hypothetical cosmetic refresh. Condition and actual repair scope remain unknown. No additional provider requests.</p> :
+              <label className="wholesale-field"><span>{labels.repair}</span>
+                <FormattedNumberInput required disabled={busy} min={0} max={100000000} value={inputs.repair}
+                  onValueChange={value => setMarket(current => ({ ...current, inputs: { ...current.inputs, repair: value ?? 0 } }))} />
+              </label>}
+          </details>
           <StrategyControls value={inputs.strategy} disabled={busy} onChange={strategy =>
             setMarket(current => ({ ...current, inputs: { ...current.inputs, strategy } }))} />
           <details className="wholesale-details"><summary>Wholesale eligibility preferences</summary>
@@ -343,14 +357,13 @@ export default function WholesaleScanner() {
           </details>
           <details className="wholesale-details"><summary>Screening assumptions</summary>
             <div className="wholesale-fields">{(Object.keys(labels) as (keyof typeof labels)[])
-              .filter(key => key !== "max_price" && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
+              .filter(key => key !== "max_price" && key !== "repair" && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
               const rate = key.endsWith("_rate") || key === "investor_margin";
               return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
-                <input required disabled={busy} type="number" min={0} max={rate ? 99 : 100000000}
-                  step="any" value={inputs[key]} onChange={event => {
-                    const value = Number(event.target.value);
-                    setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value } }));
-                  }} />
+                <FormattedNumberInput required disabled={busy} min={0} max={rate ? 99 : 100000000}
+                  value={inputs[key]} onValueChange={value =>
+                    setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value ?? 0 } }))
+                  } />
               </label>;
             })}</div>
           </details>
