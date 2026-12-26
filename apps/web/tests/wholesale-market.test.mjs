@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { matchPath } from "react-router-dom";
 import { canManageAcquisition, crmPropertyPath, safeListingLink, savedAnalysisPath, savedAnalysisPattern } from "../src/pages/wholesaleAnalysisModel.ts";
-import { defaultFilters, preferredNegotiationNet, resultPage, resultState, selectOpportunities, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
+import { defaultFilters, preferredNegotiationNet, rankByMatch, screenFinancialMatches, resultPage, resultState, selectOpportunities, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
 
 const deals = [
   { property_id: "a", address: "22 Main St", category: "Meets target provisionally", asking_price: 108000,
@@ -145,4 +145,55 @@ test("potential profit sorting uses hypothetical preferred negotiation terms and
   assert.equal(preferredNegotiationNet({ ...row, market_value_proxy: null }, "conservative"), null);
   assert.equal(preferredNegotiationNet(deals[1], "conservative"), 5000);
   assert.deepEqual(ids(selectOpportunities([deals[1], deals[2], row], { ...defaultFilters, sort: "potential" })), ["a", "b", "c"]);
+});
+
+test("strict match screening shows only positive conservative and central net, at least 80% of target", () => {
+  const good = { ...deals[0], property_id: "good", property_type: "Single Family", downside_net: 10_000 };
+  const close = { ...good, property_id: "close", downside_net: 8000 };
+  const below = { ...good, property_id: "below", downside_net: 7999.99 };
+  const loss = { ...good, property_id: "loss", downside_net: -1 };
+  const zero = { ...good, property_id: "zero", downside_net: 0 };
+  const centerLoss = { ...good, property_id: "central-loss", net_assignment_at_asking_proxy: -100 };
+  const unknown = { ...good, property_id: "unknown", market_value_proxy: null };
+  const outOfBudget = { ...good, property_id: "outside", asking_price: 250001 };
+  const prohibited = { ...good, property_id: "prohibited", acquisition_evidence: {
+    transactions: [{ kind: "non_assignable", certainty: "explicit", source: "remarks", observation: "No assignments" }],
+    indicators: [], price_warnings: [], remarks_available: true, price_history_available: false, listing_status: "Active", listing_source: null
+  }};
+  const screened = screenFinancialMatches([close, good, below, loss, zero, centerLoss, unknown, outOfBudget, prohibited], 0, 250000, 10000);
+  assert.deepEqual(ids(screened.rows), ["close", "good"]);
+  assert.deepEqual(ids(rankByMatch(screened.rows, screened.matches)), ["good", "close"]);
+  assert.equal(screened.matches.get(close).percent, 80);
+  assert.equal(screened.matches.get(good).percent, 100);
+  assert.deepEqual(screened.rejected, { price: 1, terms: 1, evidence: 1, nonPositive: 3, belowTarget: 1 });
+  const noTarget = screenFinancialMatches([good, close, below, loss, zero], 0, 250000, 0);
+  assert.deepEqual(ids(noTarget.rows), ["good", "close", "below"]);
+  assert.equal(noTarget.matches.get(below).percent, 100);
+  assert.deepEqual(rankByMatch([], noTarget.matches), []);
+});
+
+test("listed assignment match uses conservative and central negotiated net, not the negative at-asking number", () => {
+  const base = { mode: "listed_assignment", max_buyer_acquisition_price: 91_500, reference_asking_price: 108_000,
+    max_seller_discount_pct: 25, wholesaler_expenses: 1500, status: "Requires listing or valuation verification" };
+  const candidate = { ...deals[0], property_id: "negotiated", property_type: "Single Family", downside_net: -18000,
+    net_assignment_at_asking_proxy: -10000, strategy_analysis: { conservative: base, central: { ...base, max_buyer_acquisition_price: 100_000 } } };
+  const unavailable = { ...candidate, property_id: "unknown-conservative", strategy_analysis: { central: base } };
+  const impossible = { ...candidate, property_id: "impossible", strategy_analysis: {
+    conservative: { ...base, status: "Mathematically impossible under selected strategy" }, central: base } };
+  const s = screenFinancialMatches([candidate, unavailable, impossible], 0, 200000, 10000, [], "listed_assignment");
+  assert.deepEqual(ids(s.rows), ["negotiated"]);
+  assert.deepEqual(s.matches.get(candidate), { conservative: 9000, central: 17500, percent: 90 });
+  assert.equal(s.rejected.evidence, 1);
+  assert.equal(s.rejected.terms, 1);
+});
+
+test("empty market remains empty, invalid numeric values fail closed, and tie-break ordering remains stable", () => {
+  const a = { ...deals[0], property_id: "a", downside_net: 20_000 };
+  const b = { ...deals[0], property_id: "b", downside_net: 10_000 };
+  const bad = { ...a, property_id: "bad", downside_net: NaN };
+  const s = screenFinancialMatches([a,b,bad], 0, 200000, 0);
+  assert.deepEqual(ids(rankByMatch([b,a], s.matches)), ["b","a"]);
+  assert.equal(s.rejected.evidence, 1);
+  assert.deepEqual(screenFinancialMatches([a,b], 0, 200000, 1000000).rows, []);
+  assert.deepEqual(screenFinancialMatches([a], 200000, 1, 0).rows, []);
 });
