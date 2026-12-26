@@ -28,12 +28,13 @@ class ScanAssumptions(BaseModel):
 
     max_price: Annotated[float, Field(gt=0, le=100_000_000)] = 200_000
     repair: Annotated[float, Field(ge=0, le=100_000_000)] = 35_000
+    auto_repair: bool = False
     holding: Annotated[float, Field(ge=0, le=100_000_000)] = 12_000
     buy_rate: Annotated[float, Field(ge=0, le=1)] = .02
     resale_rate: Annotated[float, Field(ge=0, lt=1)] = .07
     investor_margin: Annotated[float, Field(ge=0, lt=1)] = .15
     own_cost: Annotated[float, Field(ge=0, le=100_000_000)] = 1_500
-    target_fee: Annotated[float, Field(gt=0, le=100_000_000)] = 10_000
+    target_fee: Annotated[float, Field(ge=0, le=100_000_000)] = 10_000
     strategy: WholesaleStrategy | None = None
 
     @model_validator(mode="after")
