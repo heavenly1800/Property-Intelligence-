@@ -96,6 +96,8 @@ jobs:
           "${psql[@]}" < database/tests/025_before_migration.sql
           "${psql[@]}" < database/migrations/025_add_wholesale_opportunities.sql
           "${psql[@]}" < database/tests/025_wholesale_opportunities.sql
+          "${psql[@]}" < database/migrations/026_add_live_search_allowances.sql
+          "${psql[@]}" < database/tests/026_live_search_allowances.sql
       - name: Verify concurrent saves and revisions
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
