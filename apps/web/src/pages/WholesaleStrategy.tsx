@@ -1,3 +1,4 @@
+import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { listedStrategyDefaults, optimizationMoney, optimizationThreshold, percent, scenarioNames } from "./wholesaleAnalysisModel";
 import type { ScenarioName, StrategyAnalysis, WholesaleStrategy } from "./wholesaleAnalysisModel";
 
@@ -22,14 +23,14 @@ export function StrategyControls({ value, onChange, disabled = false }: {
         </select>
       </label>
       <label className="wholesale-field"><span>Minimum buyer discount</span>
-        <input type="number" value={strategy.buyer_discount} disabled={disabled} min={0}
-          max={strategy.buyer_discount_unit === "percent" ? 99.99 : 100_000_000} step="any"
-          onChange={event => onChange({ ...strategy, buyer_discount: Number(event.target.value) })} />
+        <FormattedNumberInput key={strategy.buyer_discount_unit} value={strategy.buyer_discount} disabled={disabled} min={0}
+          max={strategy.buyer_discount_unit === "percent" ? 99.99 : 100_000_000}
+          onValueChange={next => onChange({ ...strategy, buyer_discount: next ?? 0 })} />
       </label>
       <label className="wholesale-field"><span>Preferred maximum seller discount (%)</span>
-        <input type="number" value={Number((strategy.max_seller_discount_rate * 100).toFixed(4))} disabled={disabled} min={0}
-          max={100} step="any" onChange={event =>
-            onChange({ ...strategy, max_seller_discount_rate: Number(event.target.value) / 100 })} />
+        <FormattedNumberInput value={Number((strategy.max_seller_discount_rate * 100).toFixed(4))} disabled={disabled} min={0}
+          max={100} onValueChange={next =>
+            onChange({ ...strategy, max_seller_discount_rate: (next ?? 0) / 100 })} />
       </label>
     </>}
   </div>;

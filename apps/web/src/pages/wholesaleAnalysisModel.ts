@@ -20,6 +20,7 @@ export type Deal = {
   sqft?: number;
   days_on_market?: number | null;
   listing_source_url?: string | null;
+  listing_contacts?: Array<{ role: string; name: string | null; phone: string | null; email: string | null }>;
   listing_last_seen_at?: string | null;
   listing_reference?: ListingReference;
   missing_listing_fields?: string[];
@@ -46,6 +47,8 @@ export type Deal = {
   evidence_score_components?: Record<string, number>;
   arv_verification_status?: string;
   rehab_estimate_basis?: string;
+  rehab_estimate_evidence?: { version: string; profile: string; effective_date: string; basis: string; bathroom_count_assumed: boolean };
+  rehab_assumption?: number;
   rehab_scenarios?: { conservative: number; central: number; optimistic: number };
   sold_comp_count: number;
   flags: string;
@@ -69,7 +72,7 @@ export type Comp = {
 };
 
 export type ScannerAssumptions = {
-  max_price: number; repair: number; holding: number; buy_rate: number;
+  max_price: number; repair: number; auto_repair?: boolean; holding: number; buy_rate: number;
   resale_rate: number; investor_margin: number; own_cost: number; target_fee: number;
   strategy?: WholesaleStrategy | null;
 };
@@ -110,8 +113,8 @@ export type ScanResult = {
 };
 
 export const scannerDefaults: ScannerAssumptions = {
-  max_price: 200000, repair: 35000, holding: 12000, buy_rate: 2, resale_rate: 7,
-  investor_margin: 15, own_cost: 1500, target_fee: 10000,
+  max_price: 200000, repair: 35000, auto_repair: true, holding: 12000, buy_rate: 2, resale_rate: 7,
+  investor_margin: 15, own_cost: 1500, target_fee: 0,
   strategy: listedStrategyDefaults,
 };
 
@@ -355,7 +358,7 @@ export function initialDraft(row: Deal, inputs: ScannerAssumptions): Underwritin
     asking_price: row.asking_price,
     strategy: inputs.strategy ?? null,
     listing_reference: row.listing_reference ?? null,
-    rehab_allowance: inputs.repair,
+    rehab_allowance: row.rehab_assumption ?? row.rehab_scenarios?.central ?? inputs.repair,
     scenarios: {
       conservative: scenario(row.market_value_low),
       central: scenario(row.market_value_proxy),
