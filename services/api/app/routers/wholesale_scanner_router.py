@@ -35,10 +35,35 @@ def engine():
     from app.routers import wholesale_engine
     return wholesale_engine
 
+def live_allowance(user_id):
+    rows = service_supabase.table('wholesale_live_search_allowances').select('remaining').eq('user_id', user_id).execute().data
+    if not rows:
+        return None
+    if len(rows) != 1 or type(rows[0].get('remaining')) is not int or rows[0]['remaining'] not in (-1, 0, 1):
+        raise RuntimeError('Invalid personal live search allowance')
+    return rows[0]['remaining']
+
+
+def claim_live_scan(user_id, allowance):
+    if allowance == -1:
+        return
+    if allowance != 1:
+        raise HTTPException(403, 'No live searches remain for your account.')
+    # A conditional UPDATE is atomic across sessions, processes and deployments.
+    # Reserve before either provider request, retaining the claim on failure.
+    rows = service_supabase.table('wholesale_live_search_allowances').update({
+        'remaining': 0, 'consumed_at': datetime.now(timezone.utc).isoformat()
+    }).eq('user_id', user_id).eq('remaining', 1).execute().data
+    if len(rows) != 1 or rows[0].get('remaining') != 0:
+        raise HTTPException(403, 'No live searches remain for your account.')
+
+
 def budget():
     rows = service_supabase.table('wholesale_api_budget').select('used,live_enabled').eq('id', 1).execute().data
     if len(rows) != 1 or type(rows[0].get('used')) is not int or not 0 <= rows[0]['used'] <= 45:
         raise RuntimeError('Invalid centralized budget')
+    if type(rows[0].get('live_enabled')) is not bool:
+        raise RuntimeError('Invalid centralized live setting')
     used = rows[0]['used']
     return {
         'reserved': used,
@@ -48,12 +73,21 @@ def budget():
     }
 
 
+def personal_budget(ctx):
+    result = budget()
+    allowance = live_allowance(ctx.user_id)
+    result['live_searches_remaining'] = None if allowance == -1 else (allowance or 0)
+    result['scan_allowed'] = ctx.role != 'viewer' or allowance is not None
+    result['live_enabled'] = result['live_enabled'] and allowance in (-1, 1)
+    return result
+
+
 @router.get('/status')
 def status(request: Request):
     local_only(request)
-    require_permission("analysis.read")
+    ctx = require_permission("analysis.read")
     try:
-        return budget()
+        return personal_budget(ctx)
     except HTTPException:
         raise
     except Exception:
@@ -63,12 +97,23 @@ def status(request: Request):
 @router.post('/scan')
 def scan(data: ScanInput, request: Request):
     local_only(request)
-    require_permission("analysis.manage")
+    ctx = require_permission("analysis.read")
+    if ctx.role != "viewer":
+        require_permission("analysis.manage")
     mod = engine()
     listing_request, sales_request = market_requests(data.city, data.state)
 
     try:
-        budget()
+        available = budget()
+        allowance = live_allowance(ctx.user_id)
+        if ctx.role == 'viewer' and allowance is None:
+            raise HTTPException(403, 'Market search is not enabled for your account.')
+        if data.allow_live:
+            if not available['live_enabled']:
+                raise HTTPException(403, 'Live RentCast requests disabled.')
+            if available['remaining'] <= 0:
+                raise HTTPException(429, 'Request budget exhausted.')
+            claim_live_scan(ctx.user_id, allowance)
         listings, listing_requests = fetch(*listing_request, data.allow_live)
         sales, sold_requests = fetch(*sales_request, data.allow_live)
     except HTTPException:
@@ -93,7 +138,7 @@ def scan(data: ScanInput, request: Request):
         'screened': len(rows),
         'rows': rows,
         'comparables': comps,
-        'budget': budget(),
+        'budget': personal_budget(ctx),
         'requests_made': listing_requests + sold_requests,
         'screened_at': datetime.now(timezone.utc).isoformat(),
         'cache_freshness': cache_freshness,
@@ -123,7 +168,17 @@ def repair_catalog(
 @router.post('/underwrite')
 def underwrite(data: WholesaleUnderwritingInput, request: Request):
     local_only(request)
-    require_permission("analysis.manage")
+    ctx = require_permission("analysis.read")
+    if ctx.role == 'viewer':
+        try:
+            if live_allowance(ctx.user_id) is None:
+                raise HTTPException(403, 'Market analysis is not enabled for your account.')
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503, 'Personal search allowance unavailable')
+    else:
+        require_permission("analysis.manage")
     return analyze_wholesale(data)
 
 

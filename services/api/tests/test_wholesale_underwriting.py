@@ -279,7 +279,7 @@ class WholesaleWorkspaceContractTest(unittest.TestCase):
             response = client.post("/wholesale-scanner/underwrite", json=inputs().model_dump())
             self.assertEqual(response.status_code, 200, response.text)
             self.assertIsNone(response.json()["verified_arv"])
-            permission.assert_called_once_with("analysis.manage")
+            self.assertEqual([c.args for c in permission.call_args_list], [("analysis.read",), ("analysis.manage",)])
             catalog.assert_not_called()
             self.assertEqual(client.get("/wholesale-scanner/repair-catalog", params={"city": "Toledo", "state": "OH"}).status_code, 200)
             self.assertEqual(permission.call_args.args, ("analysis.read",))

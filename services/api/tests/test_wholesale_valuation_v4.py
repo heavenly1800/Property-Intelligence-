@@ -235,6 +235,8 @@ class WholesaleScannerCompatibilityTest(unittest.TestCase):
             def eq(column, value):
                 if name == "wholesale_api_budget" and (column, value) == ("id", 1):
                     data = [{"used": 7, "live_enabled": True}]
+                elif name == "wholesale_live_search_allowances" and column == "user_id":
+                    data = [{"remaining": -1}]
                 elif name == "wholesale_rentcast_cache" and column == "query":
                     data = [{"payload": cached[value]}] if value in cached else []
                 else:
@@ -254,7 +256,7 @@ class WholesaleScannerCompatibilityTest(unittest.TestCase):
                 patch.object(wholesale_rentcast, "service_supabase", database), \
                 patch.object(wholesale_rentcast, "build_opener", side_effect=AssertionError("external request")) as opener:
             result = TestClient(app).post("/wholesale-scanner/scan", json={"city": "Fixture", "state": "oh"})
-        permission.assert_called_once_with("analysis.manage")
+        self.assertEqual([c.args for c in permission.call_args_list], [("analysis.read",), ("analysis.manage",)])
         database.rpc.assert_not_called()
         opener.assert_not_called()
         return result
@@ -265,7 +267,7 @@ class WholesaleScannerCompatibilityTest(unittest.TestCase):
         data = response.json()
         self.assertEqual((data["city"], data["state"], data["listing_count"], data["sold_count"], data["screened"]),
                          ("Fixture", "OH", 1, 5, 1))
-        self.assertEqual(data["budget"], {"reserved": 7, "cap": 45, "remaining": 38, "live_enabled": True})
+        self.assertEqual(data["budget"], {"reserved": 7, "cap": 45, "remaining": 38, "live_enabled": True, "live_searches_remaining": None, "scan_allowed": True})
         self.assertEqual(data["requests_made"], 0)
         self.assertEqual(data["valuation_type"], "provisional market-value proxy; not verified ARV")
         self.assertEqual(data["coverage"], "one Supabase cached page per endpoint")
