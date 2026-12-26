@@ -66,7 +66,7 @@ def initial_underwriting(row, a):
         for name, value in values.items()
     }
     return WholesaleUnderwritingInput(
-        asking_price=row["asking_price"], rehab_allowance=a.repair,
+        asking_price=row["asking_price"], rehab_allowance=row.get("rehab_assumption", a.repair),
         strategy=a.strategy, listing_reference=ListingReference.model_validate(row.get("listing_reference") or {}),
         scenarios=UnderwritingScenarios(**cases),
         terms=UnderwritingTerms(
