@@ -79,3 +79,11 @@ test("analysis initializes from the scan's captured assumptions and restoring va
   assert.equal(draft.scenarios.central.resale_value, 230_000);
   assert.equal(initialDraft({ ...first, market_value_proxy: null }, scanned).scenarios.central.resale_value, null);
 });
+
+test("automatic scanner rehab is carried into the detail model, not replaced by a global allowance", () => {
+  const assumptions = scanAssumptions({ ...scannerDefaults, repair: 35_000, auto_repair: true, target_fee: 0 });
+  const draft = initialDraft({ ...first, rehab_assumption: 42_500 }, assumptions);
+  assert.equal(draft.rehab_allowance, 42_500);
+  assert.equal(draft.terms.target_fee, 0);
+  assert.equal(assumptions.auto_repair, true);
+});

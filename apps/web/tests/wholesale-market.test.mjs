@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { matchPath } from "react-router-dom";
 import { canManageAcquisition, crmPropertyPath, safeListingLink, savedAnalysisPath, savedAnalysisPattern } from "../src/pages/wholesaleAnalysisModel.ts";
-import { defaultFilters, resultPage, resultState, selectOpportunities, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
+import { defaultFilters, preferredNegotiationNet, resultPage, resultState, selectOpportunities, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
 
 const deals = [
   { property_id: "a", address: "22 Main St", category: "Meets target provisionally", asking_price: 108000,
@@ -94,4 +94,55 @@ test("imported and saved listing URLs cannot execute scripts or contain inline c
   assert.equal(safeListingLink("data:text/html,<script>"), null);
   assert.equal(safeListingLink("https://user:password@example.test"), null);
   assert.equal(safeListingLink("https://example.test/listing"), "https://example.test/listing");
+});
+
+test("market input formatting preserves empty editing drafts, decimals, signs, and caret", async () => {
+  const { formatNumberDraft, displayNumber, parseNumberDraft, formattedCaret } = await import("../src/components/ui/numberInputModel.ts");
+  assert.equal(formatNumberDraft(""), "");
+  assert.equal(displayNumber(0), "0");
+  assert.equal(displayNumber(0, true), "");
+  assert.equal(displayNumber(null), "");
+  assert.equal(formatNumberDraft("1234567.00"), "1,234,567.00");
+  assert.equal(formatNumberDraft("12,345."), "12,345.");
+  assert.equal(formatNumberDraft("-1234.5"), "-1,234.5");
+  assert.equal(formatNumberDraft("0."), "0.");
+  assert.equal(formatNumberDraft("."), ".");
+  assert.equal(formatNumberDraft("-"), "-");
+  assert.equal(parseNumberDraft("1,234.50"), 1234.5);
+  assert.equal(parseNumberDraft(".5"), 0.5);
+  assert.equal(parseNumberDraft("12."), 12);
+  assert.equal(parseNumberDraft(""), null);
+  assert.equal(parseNumberDraft("-"), null);
+  assert.equal(parseNumberDraft("abc"), null);
+  assert.equal(displayNumber(0.00000125), "0.00000125");
+  assert.equal(formattedCaret("1234", 4, "1,234"), 5);
+  assert.equal(formattedCaret("1234", 1, "1,234"), 1);
+  assert.equal(formattedCaret("100234", 3, "100,234"), 3);
+});
+
+test("formatted market input validates required, numeric, negative, and out-of-range text", async () => {
+  const { numberInputError } = await import("../src/components/ui/numberInputModel.ts");
+  const price = { required: true, min: 1, max: 100_000_000 };
+  assert.ok(numberInputError("", price));
+  assert.ok(numberInputError("0", price));
+  assert.ok(numberInputError("-2", price));
+  assert.ok(numberInputError("100,000,001", price));
+  assert.ok(numberInputError("10abc", price));
+  assert.equal(numberInputError("100,000,000", price), "");
+  assert.equal(numberInputError("20,500.25", price), "");
+  assert.equal(numberInputError("", { min: 0 }), "");
+  assert.equal(numberInputError("0", { required: true, min: 0 }), "");
+  assert.equal(numberInputError("99.99", { max: 99.99 }), "");
+  assert.ok(numberInputError("100", { max: 99.99 }));
+});
+
+
+test("potential profit sorting uses hypothetical preferred negotiation terms and not a zero target", () => {
+  const row = { ...deals[0], strategy_analysis: { conservative: { mode: "listed_assignment",
+    max_buyer_acquisition_price: 94_000, reference_asking_price: 108_000,
+    max_seller_discount_pct: 25, wholesaler_expenses: 1500 } } };
+  assert.equal(preferredNegotiationNet(row, "conservative"), 11_500);
+  assert.equal(preferredNegotiationNet({ ...row, market_value_proxy: null }, "conservative"), null);
+  assert.equal(preferredNegotiationNet(deals[1], "conservative"), 5000);
+  assert.deepEqual(ids(selectOpportunities([deals[1], deals[2], row], { ...defaultFilters, sort: "potential" })), ["a", "b", "c"]);
 });
