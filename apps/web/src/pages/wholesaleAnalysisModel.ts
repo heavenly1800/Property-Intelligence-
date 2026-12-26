@@ -1,6 +1,6 @@
 import type { AcquisitionEvidence, ResearchDraft } from "./wholesaleAcquisitionModel.ts";
 
-export type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean };
+export type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean; live_searches_remaining?: number | null; scan_allowed?: boolean };
 
 export type Deal = {
   strategy_analysis?: Partial<Record<ScenarioName, StrategyAnalysis>>;

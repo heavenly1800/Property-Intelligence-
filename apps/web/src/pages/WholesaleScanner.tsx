@@ -190,7 +190,9 @@ export default function WholesaleScanner() {
   const route = useMatch(analysisPattern);
   const savedRoute = useMatch(savedAnalysisPattern);
   const showingAnalysis = Boolean(route || savedRoute);
-  const allowedLive = budget !== null && budget.live_enabled && budget.remaining > 0;
+  const personalRemaining = budget?.live_searches_remaining;
+  const searchAllowed = budget?.scan_allowed !== false;
+  const allowedLive = budget !== null && budget.live_enabled && budget.remaining > 0 && personalRemaining !== 0;
   const liveMode = allowedLive && allowLive;
   const editable = canManageAcquisition(role);
 
@@ -215,9 +217,10 @@ export default function WholesaleScanner() {
   }
 
   async function scan() {
-    if (busy || !validPriceBounds) return;
+    if (busy || !validPriceBounds || !searchAllowed) return;
     if (liveMode && !window.confirm("Authorize up to 2 RentCast requests for " + city.trim() + ", " +
-      state.toUpperCase() + "? Cached data will be reused when available.")) return;
+      state.toUpperCase() + "? Cached data will be reused when available." +
+      (personalRemaining === 1 ? " This uses your one authorized live search, even if the search fails or uses cached data." : ""))) return;
 
     const assumptions = scanAssumptions(inputs);
     setAllowLive(false);
@@ -238,6 +241,7 @@ export default function WholesaleScanner() {
         ? "This market has no complete cached snapshot. Search a city that has existing cached data."
         : failure instanceof Error ? failure.message : "Market search failed.");
     } finally {
+      if (liveMode) await checkBudget();
       setBusy(false);
     }
   }
@@ -351,12 +355,16 @@ export default function WholesaleScanner() {
             })}</div>
           </details>
           <div className="scanner-search-controls">
-            <button type="submit" className="scanner-primary" disabled={busy || !validPriceBounds}>
+            <button type="submit" className="scanner-primary" disabled={busy || !validPriceBounds || !searchAllowed}>
               {busy ? "Searching…" : liveMode ? "Search market with live authorization" : "Search cached market"}
             </button>
             <label className="scanner-live"><input type="checkbox" checked={liveMode} disabled={busy || !allowedLive}
               onChange={event => setAllowLive(event.target.checked)} /> Authorize live market discovery</label>
           </div>
+          {personalRemaining != null && <p className="scanner-muted" role="status">{personalRemaining === 1
+            ? "Your allowance: one live market search (up to two provider requests)."
+            : "Your live search allowance is exhausted or not enabled. Cached searches remain available if permitted."}</p>}
+          {!searchAllowed && <p className="scanner-muted">Market searches have not been enabled for your account.</p>}
           <p className="scanner-muted">{liveMode ? "Confirmation is required. At most two uncached requests." :
             !allowedLive ? "Live discovery unavailable until the budget is verified and enabled. Cached markets still work." : "Cache-only search uses zero provider requests. Live mode retrieves missing market pages only."}</p>
         </form>
