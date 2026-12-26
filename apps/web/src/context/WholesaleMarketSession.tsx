@@ -27,8 +27,8 @@ type MarketSession = {
 
 const initial: MarketSession = {
   city: "Toledo", state: "OH", inputs: scannerDefaults, lastAssumptions: scanAssumptions(scannerDefaults),
-  result: null, budget: null, filters: defaultFilters, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
-  acquisitionView: "recommended", exclusions: defaultExclusions, minimumPrice: 0,
+  result: null, budget: null, filters: { ...defaultFilters, sort: "potential" }, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
+  acquisitionView: "all", exclusions: defaultExclusions, minimumPrice: 0,
 };
 
 const Context = createContext<[MarketSession, Dispatch<SetStateAction<MarketSession>>] | null>(null);
