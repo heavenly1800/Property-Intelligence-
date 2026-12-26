@@ -1,5 +1,5 @@
 export const endpoints = {
-    properties: "/properties",
+    properties: "/properties/",
 
     property: (id: string) =>
         `/properties/${id}`,
