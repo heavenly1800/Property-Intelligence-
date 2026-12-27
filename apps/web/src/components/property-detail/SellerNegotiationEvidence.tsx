@@ -36,14 +36,14 @@ function Evidence({propertyId,city,state,county,propertyType,sellerPrice,listing
   finally{setBusy(false);}
  }
  return <section className="seller-evidence" aria-labelledby="seller-evidence-heading">
-  <p className="scanner-kicker">Seller-side negotiation context</p><h2 id="seller-evidence-heading">Representation, recorded history &amp; estimated proceeds</h2>
+  <p className="scanner-kicker">What might the seller earn?</p><h2 id="seller-evidence-heading">Seller history and estimated money left after costs</h2>
   <div className="deal-metrics">
-   <div className="metric"><span>Listing representation</span><strong>{currentRepresentation?sellerRepresentationLabels[currentRepresentation.status]:listingRepresentatives?"Representative metadata supplied":"Unknown"}</strong><p>{currentRepresentation?.basis??"Check cached listing metadata; lack of an agent name does not mean owner-listed."}</p></div>
-   <div className="metric"><span>Latest reported sale</span><strong>{usd(evidence?.latest_reported_sale?.price)}</strong>{evidence?.latest_reported_sale&&<p>{evidence.latest_reported_sale.date} · {evidence.latest_reported_sale.basis}</p>}</div>
-   <div className="metric"><span>Current owner's original acquisition</span><strong>Not established by cache</strong></div>
-   <div className="metric"><span>Mortgage and recorded liens</span><strong>Unknown</strong><p>Property data does not contain verified loan, lien or current payoff records.</p></div>
+   <div className="metric"><span>Listed by</span><strong>{currentRepresentation?sellerRepresentationLabels[currentRepresentation.status]:listingRepresentatives?"Representative metadata supplied":"Unknown"}</strong><p>{currentRepresentation?.basis??"Check cached listing metadata; lack of an agent name does not mean owner-listed."}</p></div>
+   <div className="metric"><span>Last known sale price</span><strong>{usd(evidence?.latest_reported_sale?.price)}</strong>{evidence?.latest_reported_sale&&<p>{evidence.latest_reported_sale.date} · {evidence.latest_reported_sale.basis}</p>}</div>
+   <div className="metric"><span>Current owner's original acquisition</span><strong>Not known from saved records</strong></div>
+   <div className="metric"><span>Loans and recorded claims</span><strong>Unknown</strong><p>Our current data does not tell us what the seller owes today.</p></div>
   </div>
-  <button className="wholesale-button" disabled={!canLoad||busy} onClick={()=>void load()}>{busy?"Checking cached evidence…":"Check cached property evidence"}</button>
+  <button className="wholesale-button" disabled={!canLoad||busy} onClick={()=>void load()}>{busy?"Checking cached evidence…":"Check saved property records"}</button>
   {!canLoad&&<p>Selected listing ID, market and supported property type are needed for an exact cached match.</p>}
   {error&&<p role="alert">{error}</p>}
   {evidence&&<p className="scanner-muted">{evidence.source} {evidence.listing_cache_fetched_at&&"Listing cache: "+evidence.listing_cache_fetched_at+". "} {evidence.property_cache_fetched_at&&"Property cache: "+evidence.property_cache_fetched_at+". "} No live requests used. A missing result means unavailable, not no prior sale or debt.</p>}
@@ -53,7 +53,7 @@ function Evidence({propertyId,city,state,county,propertyType,sellerPrice,listing
    <a className="wholesale-button" href="https://developers.rentcast.io/reference/property-data-schema" target="_blank" rel="noopener noreferrer">Property data source fields ↗</a>
   </div>
   <p className="scanner-muted">Confirm the county recorder's own website, deed and title documents; recorded original principal is not a current payoff. Obtain a current authorized lender payoff statement and title report. No automatic public record query or private lookup is performed.</p>
-  <h3>Seller proceeds scenario</h3><p>Model how a proposed seller contract price may translate to estimated proceeds. Costs and payoffs must be independently documented or explicitly entered as assumptions. Seller proceeds do not establish motivation or a minimum acceptable offer.</p>
+  <h3>Estimate what the seller could keep</h3><p>Model how a proposed seller contract price may translate to estimated proceeds. Costs and payoffs must be independently documented or explicitly entered as assumptions. This does not tell us what price the seller will accept.</p>
   <div className="seller-evidence-fields">
    <label className="wholesale-field">Commission (%)<input type="number" min={0} max={100} step="0.1" value={commission} onChange={e=>setCommission(e.target.value)} placeholder="Unknown"/></label>
    <label className="wholesale-field">Additional seller closing costs ($)<input type="number" min={0} max={1e9} step="0.01" value={closing} onChange={e=>setClosing(e.target.value)} placeholder="Unknown"/></label>
@@ -64,8 +64,8 @@ function Evidence({propertyId,city,state,county,propertyType,sellerPrice,listing
   <div className="deal-metrics" aria-live="polite">
    <div className="metric"><span>Modeled seller contract price</span><strong>{usd(result.sellerPrice)}</strong></div>
    <div className="metric"><span>Estimated commission</span><strong>{usd(result.commissionDollars)}</strong></div>
-   <div className="metric"><span>Estimated proceeds before payoffs</span><strong>{usd(result.beforePayoffs)}</strong></div>
-   <div className="metric"><span>Estimated net after entered payoffs</span><strong>{usd(result.net)}</strong></div>
+   <div className="metric"><span>Money left before paying off loans</span><strong>{usd(result.beforePayoffs)}</strong></div>
+   <div className="metric"><span>Money left after paying off debts</span><strong>{usd(result.net)}</strong></div>
   </div>
   {result.net!==null&&result.net<0&&<p className="wholesale-warning">Entered costs and payoffs exceed modeled seller price. Confirm actual title and payoff amounts before relying on this scenario.</p>}
   <details><summary>Enter independently documented history (optional)</summary>
@@ -76,14 +76,14 @@ function Evidence({propertyId,city,state,county,propertyType,sellerPrice,listing
    <label className="wholesale-field">Recorded original loan principal ($)<input type="number" min={0} max={1e9} step="0.01" value={originalLoan} onChange={e=>setOriginalLoan(e.target.value)} placeholder="Unknown"/></label>
    <label className="wholesale-field">Loan source / date<input maxLength={180} value={loanSource} onChange={e=>setLoanSource(e.target.value)} placeholder="Recorded instrument / date; no personal details"/></label>
    </div>
-   <h4>Illustrative remaining principal (optional)</h4>
+   <h4>Estimate the remaining loan balance (optional)</h4>
    <p>Only use known or explicitly hypothetical terms for a fixed-rate, fully amortizing loan. This estimate assumes all scheduled payments were made, no refinance, modifications, extra payments, arrears or fees. It is never a verified payoff and is not copied into seller proceeds.</p>
    <div className="seller-evidence-fields">
      <label className="wholesale-field">Annual loan interest rate (%)<input type="number" min={0} max={50} step="0.01" value={loanRate} onChange={e=>setLoanRate(e.target.value)} placeholder="Unknown"/></label>
      <label className="wholesale-field">Original term in months<input type="number" min={1} max={600} step="1" value={loanTerm} onChange={e=>setLoanTerm(e.target.value)} placeholder="e.g. 360"/></label>
      <label className="wholesale-field">Scheduled payments assumed made<input type="number" min={0} max={600} step="1" value={loanPayments} onChange={e=>setLoanPayments(e.target.value)} placeholder="Unknown"/></label>
    </div>
-   <div className="deal-metrics"><div className="metric"><span>Illustrative monthly principal &amp; interest</span><strong>{usd(illustratedLoan?.monthlyPrincipalAndInterest)}</strong></div><div className="metric"><span>Illustrative unpaid principal</span><strong>{usd(illustratedLoan?.remainingPrincipal)}</strong></div></div>
+   <div className="deal-metrics"><div className="metric"><span>Estimated monthly loan payment</span><strong>{usd(illustratedLoan?.monthlyPrincipalAndInterest)}</strong></div><div className="metric"><span>Estimated unpaid loan balance</span><strong>{usd(illustratedLoan?.remainingPrincipal)}</strong></div></div>
   </details>
  </section>;
 }
