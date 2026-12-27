@@ -26,12 +26,12 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
   if (!available) return null;
 
   if (saved) return <div className="wholesale-save-result">
-    <span role="status">{saved.created ? "Saved to CRM" : "Already linked to CRM"}</span>
+    <span role="status">{saved.created ? "Saved to your deals" : "Already in your deals"}</span>
     <Link to={saved.has_analysis ? savedAnalysisPath(saved.property_id) : crmPropertyPath(saved.property_id)}>
       {saved.has_analysis ? "Open saved analysis" : "Open existing CRM record"}
     </Link>
     {notes?.draft && (!saved.created || notes.draft !== saved.submittedDraft) &&
-      <p>Draft underwriting changes must be saved from the saved analysis.</p>}
+      <p>Open the saved deal to save changes to your estimates.</p>}
   </div>;
 
   async function save() {
@@ -58,7 +58,7 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
     <button className="wholesale-button" type="button" aria-expanded={open} aria-controls={panel}
       onClick={() => setOpen(!open)} disabled={busy}>Save to CRM</button>
     {open && <form id={panel} onSubmit={event => { event.preventDefault(); void save(); }}>
-      <label className="wholesale-field"><span>Acquisition note (optional)</span>
+      <label className="wholesale-field"><span>Deal note (optional)</span>
         <textarea value={note} maxLength={4000} disabled={busy} onChange={event => setNote(event.target.value)} rows={3} />
       </label>
       {findings && <label><input type="checkbox" checked={includeResearch} disabled={busy}

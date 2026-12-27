@@ -58,7 +58,7 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
     setStatus("Proposal downloaded. Review before sharing.");
   }
   return <section className="command-card" aria-labelledby="listing-contacts">
-    <h2 id="listing-contacts">Seller contact and offer proposal</h2>
+    <h2 id="listing-contacts">Contact seller and prepare an offer</h2>
     {link && <p><a href={link} target="_blank" rel="noreferrer">{source ? "Open original listing" : "Look up listing"}</a></p>}
     {!permitted ? <p>Outreach drafting and contact actions are limited to acquisition managers, admins, and owners.</p> : <>
       <p>Listing representatives from the cached listing, if supplied. These are not verified owners. Verify contact details and current sale terms before outreach. Saved CRM contacts may have separate consent or do-not-contact records; consult them before using any listing contact or manual recipient.</p>
@@ -76,17 +76,17 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
         </div>;
       }) : <p>No listing contact was supplied. Look up the current representative on the listing, then enter an email manually.</p>}
       <details className="wholesale-details" open>
-        <summary>Draft a nonbinding purchase proposal</summary>
-        <p>Nothing is sent or signed here. A proposal is only an invitation to discuss terms, not a binding offer, and is not proof of funding. Review any applicable wholesaling disclosure requirements before contacting the seller.</p>
+        <summary>Draft a proposed offer (not binding)</summary>
+        <p>Nothing is sent or signed here. This is a draft for discussing the price and terms, not a binding offer or proof that you have funding. Review any applicable wholesaling disclosure requirements before contacting the seller.</p>
         <div className="wholesale-fields">
           <label className="wholesale-field"><span>Recipient email (optional for copy/download)</span><input type="email" maxLength={254} value={recipient} onChange={event => { setRecipient(event.target.value); setVerified(false); }} /></label>
           <label className="wholesale-field"><span>Recipient / representative name</span><input maxLength={150} value={draft.recipientName} onChange={event => update("recipientName", event.target.value)} /></label>
           <label className="wholesale-field"><span>Your name or business</span><input maxLength={150} value={draft.sender} onChange={event => update("sender", event.target.value)} /></label>
           <label className="wholesale-field"><span>Proposed purchase price ($)</span><FormattedNumberInput min={1} max={100000000} value={draft.price} onValueChange={value => update("price", value)} /></label>
           {Number.isFinite(suggestedPrice) && suggestedPrice > 0 && <button type="button" className="wholesale-button" onClick={() => update("price", suggestedPrice)}>Use modeled seller price ({usd(suggestedPrice)})</button>}
-          <label className="wholesale-field"><span>Proposed closing timing</span><input maxLength={180} value={draft.timing} onChange={event => update("timing", event.target.value)} placeholder="e.g. To be agreed" /></label>
-          <label className="wholesale-field"><span>Inspection and due diligence terms</span><input maxLength={500} value={draft.inspection} onChange={event => update("inspection", event.target.value)} /></label>
-          <label className="wholesale-field"><span>Assignment terms / disclosures (if applicable)</span><textarea rows={2} maxLength={500} value={draft.assignment} onChange={event => update("assignment", event.target.value)} /></label>
+          <label className="wholesale-field"><span>When you want to complete the purchase</span><input maxLength={180} value={draft.timing} onChange={event => update("timing", event.target.value)} placeholder="e.g. To be agreed" /></label>
+          <label className="wholesale-field"><span>Inspection and other checks before purchase</span><input maxLength={500} value={draft.inspection} onChange={event => update("inspection", event.target.value)} /></label>
+          <label className="wholesale-field"><span>Terms for transferring the contract (if applicable)</span><textarea rows={2} maxLength={500} value={draft.assignment} onChange={event => update("assignment", event.target.value)} /></label>
           <label className="wholesale-field"><span>Additional terms for discussion</span><textarea rows={3} maxLength={750} value={draft.other} onChange={event => update("other", event.target.value)} /></label>
         </div>
         {proposal ? <>

@@ -34,13 +34,13 @@ export default function Properties() {
           margin: "auto",
         }}
       >
-        <h1>Properties</h1>
+        <h1>Track deals</h1>
 
         <PropertySearch
           value={search}
           onChange={setSearch}
         />
-        <div style={{display:"flex",gap:10,flexWrap:"wrap",margin:"12px 0"}}><select aria-label="Acquisition stage" value={stage} onChange={e=>setStage(e.target.value as WorkflowStage|"ALL")}><option value="ALL">All stages</option>{workflowStages.map(x=><option key={x} value={x}>{workflowStageLabels[x]}</option>)}</select><label><input type="checkbox" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/> Overdue follow-up</label><input placeholder="Assigned user" value={assigned} onChange={e=>setAssigned(e.target.value)}/><label><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> Include archived</label></div>
+        <div style={{display:"flex",gap:10,flexWrap:"wrap",margin:"12px 0"}}><select aria-label="Deal stage" value={stage} onChange={e=>setStage(e.target.value as WorkflowStage|"ALL")}><option value="ALL">All stages</option>{workflowStages.map(x=><option key={x} value={x}>{workflowStageLabels[x]}</option>)}</select><label><input type="checkbox" checked={overdue} onChange={e=>setOverdue(e.target.checked)}/> Overdue follow-up</label><input placeholder="Person responsible" value={assigned} onChange={e=>setAssigned(e.target.value)}/><label><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> Include archived</label></div>
 
         <PropertyForm />
 

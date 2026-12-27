@@ -17,7 +17,7 @@ const [result, setResult] = useState<{
 
   async function analyze() {
     if (!input.trim()) {
-      alert("Please enter an address, APN, or property link.");
+      alert("Please enter an address, parcel number (APN), or property link.");
       return;
     }
 
@@ -38,10 +38,10 @@ const [result, setResult] = useState<{
 
   return (
     <Card>
-      <h2>Start Property Analysis</h2>
+      <h2>Check a property</h2>
 
       <p>
-        Enter an address, APN, or property link to begin.
+        Enter an address, parcel number (APN), or property link to begin.
       </p>
 
       <div style={{ marginTop: 20 }}>
@@ -54,7 +54,7 @@ const [result, setResult] = useState<{
 
       <div style={{ marginTop: 20 }}>
         <Button onClick={analyze}>
-          Analyze Property
+          Check property
         </Button>
       </div>
 
@@ -67,14 +67,14 @@ const [result, setResult] = useState<{
       background: "#f5f5f5",
     }}
   >
-    <h3>Analysis Result</h3>
+    <h3>Result</h3>
 
     <p>
       <strong>Input:</strong> {result.input}
     </p>
 
     <p>
-      <strong>Detected Type:</strong> {result.type}
+      <strong>Type of information:</strong> {result.type}
     </p>
   </div>
 )}

@@ -45,19 +45,19 @@ export default function PropertyDetailPage() {
     <main className="acquisition-workspace">
       <PropertyWorkspaceHeader property={currentProperty} />
       {currentProperty.listing_source === "RentCast wholesale scanner" &&
-        <p><Link to={savedAnalysisPath(currentProperty.property_id)}>Open saved wholesale analysis</Link></p>}
+        <p><Link to={savedAnalysisPath(currentProperty.property_id)}>Open saved deal estimates</Link></p>}
       <div className="workspace-grid">
         <div className="workspace-primary">
           {workflow && decision && <DecisionPanel decision={decision} workflow={workflow} loading={isExecuting} onAction={() => workflow.nextAction === "offer" ? setTab("Offers") : void executeNextAction()} />}
           <DealMetrics property={currentProperty} />
           <section className="tabbed-workspace">
-            <div className="tab-list" role="tablist">{tabs.map((name) => <button key={name} role="tab" aria-selected={tab === name} className={tab === name ? "active" : ""} onClick={() => setTab(name)}>{name}</button>)}</div>
+            <div className="tab-list" role="tablist">{tabs.map((name) => <button key={name} role="tab" aria-selected={tab === name} className={tab === name ? "active" : ""} onClick={() => setTab(name)}>{name === "Acquisition" ? "Track deal" : name === "Financing" ? "Loans & costs" : name}</button>)}</div>
             <div className="tab-content">{renderTab()}</div>
           </section>
         </div>
         <aside className="workspace-sidebar">
-          <section className="command-card ai-summary"><p className="eyebrow">AI brief</p><h2>Acquisition Summary</h2><p>{decision?.reasons[0] ?? "Run the decision engine to generate an acquisition brief for this property."}</p><p className="next-action">Next: {decision?.nextAction ?? property.next_action ?? "Review property details"}</p></section>
-          <section className="command-card facts-card"><p className="eyebrow">At a glance</p><h2>Quick Property Facts</h2><dl><div><dt>Owner</dt><dd>{property.owner_name ?? "Pending research"}</dd></div><div><dt>Size</dt><dd>{property.square_feet ? `${property.square_feet.toLocaleString()} sq ft` : "—"}</dd></div><div><dt>Zoning</dt><dd>{property.zoning ?? "Pending research"}</dd></div><div><dt>Strategy</dt><dd>{property.strategy ?? "Under review"}</dd></div></dl></section>
+          <section className="command-card ai-summary"><p className="eyebrow">AI summary</p><h2>Deal summary</h2><p>{decision?.reasons[0] ?? "Check this property to see a deal summary."}</p><p className="next-action">Next: {decision?.nextAction ?? property.next_action ?? "Review property details"}</p></section>
+          <section className="command-card facts-card"><p className="eyebrow">At a glance</p><h2>Property facts</h2><dl><div><dt>Owner</dt><dd>{property.owner_name ?? "Not checked yet"}</dd></div><div><dt>Size</dt><dd>{property.square_feet ? `${property.square_feet.toLocaleString()} sq ft` : "—"}</dd></div><div><dt>Zoning</dt><dd>{property.zoning ?? "Not checked yet"}</dd></div><div><dt>Strategy</dt><dd>{property.strategy ?? "Under review"}</dd></div></dl></section>
           <ResearchStatusCard research={research} property={currentProperty} loading={isResearching} error={researchError} compact />
         </aside>
       </div>

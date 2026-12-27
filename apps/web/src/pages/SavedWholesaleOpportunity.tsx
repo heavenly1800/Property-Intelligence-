@@ -57,7 +57,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
   }
 
   if (!record) return <main className="acquisition-workspace wholesale-workspace">
-    <Link to={savedOpportunitiesPath}>Saved Opportunities</Link><h1>Saved wholesale analysis</h1>
+    <Link to={savedOpportunitiesPath}>Saved Opportunities</Link><h1>Saved deal</h1>
     {loading ? <p role="status">Loading saved opportunity…</p> : <p role="alert">{error}</p>}
     <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
   </main>;
@@ -65,8 +65,8 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
   const market = record.market_snapshot;
   if (!isScreenableSale(market.row)) return <main className="acquisition-workspace wholesale-workspace">
     <Link to={savedOpportunitiesPath}>Saved Opportunities</Link>
-    <h1>Saved record held for sale-term verification</h1><p>{market.row.address}</p>
-    <p role="alert">{auctionStatus(market.row) === "auction" ? "Auction or bid-based listing is ineligible." : "This saved snapshot does not establish a non-auction sale method."} The original record and underwriting history are preserved, but are not presented as a qualifying deal.</p>
+    <h1>Saved deal: check sale type</h1><p>{market.row.address}</p>
+    <p role="alert">{auctionStatus(market.row) === "auction" ? "This auction or bid listing cannot qualify." : "The saved listing does not confirm whether this is a regular sale."} The original record and underwriting history are preserved, but are not presented as a qualifying deal.</p>
   </main>;
   const changed = JSON.stringify(notes.draft) !== JSON.stringify(record.current_underwriting.assumptions)
     || JSON.stringify(notes.checked) !== JSON.stringify(record.checklist);
@@ -85,17 +85,17 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
           {showCrm ? "Hide acquisition CRM" : "Manage acquisition"}
         </button>}
       </div>
-      <p>Persisted revision {record.version} · Saved central rehab {usd(record.current_underwriting.results.scenarios.central.rehab_cost)}.</p>
-      {changed && <p role="status">Unsaved underwriting or checklist changes.</p>}
+      <p>Saved version {record.version} · Saved repair estimate {usd(record.current_underwriting.results.scenarios.central.rehab_cost)}.</p>
+      {changed && <p role="status">You have unsaved changes to estimates or your checklist.</p>}
       <details className="wholesale-details">
-        <summary>Original import and underwriting</summary>
+        <summary>Original listing and estimates</summary>
         <p>Original strategy {record.original_underwriting.assumptions.strategy?.mode === "listed_assignment"
           ? "listed-property assignment" : "investor-value assignment"}.</p>
         <p>{record.original_listing.source} · Imported {new Date(record.imported_at).toLocaleString()}</p>
         {record.original_listing.provider_property_id && <p>Source record {record.original_listing.provider_property_id}</p>}
-        <p>Original central resale assumption {usd(record.original_underwriting.assumptions.scenarios.central.resale_value)}.
+        <p>Original middle resale estimate {usd(record.original_underwriting.assumptions.scenarios.central.resale_value)}.
           {" "}Original central rehab {usd(record.original_underwriting.results.scenarios.central.rehab_cost)}.</p>
-        <p>Current underwriting saved {new Date(record.updated_at).toLocaleString()}</p>
+        <p>Current estimates saved {new Date(record.updated_at).toLocaleString()}</p>
       </details>
       {message && <p role="status">{message}</p>}
       {error && <p role="alert" className="wholesale-warning">{error}</p>}
