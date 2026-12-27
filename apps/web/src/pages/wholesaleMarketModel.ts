@@ -182,6 +182,25 @@ export function prioritizeSaleVerification(
   return { priority, remaining: pending.filter(row => !screen.matches.has(row)) };
 }
 
+/** Bound the batch to the currently displayed shortlist and available allowance.
+ * Only rows still missing sale terms may be sent. No provider action here. */
+export function planExaPriorityResearch(candidates: SaleReviewCandidate[], remaining: number | null,
+  attempted: ReadonlySet<string> = new Set(), maximum = 12): Deal[] {
+  if (remaining == null || !Number.isInteger(remaining) || remaining <= 0 ||
+      !Number.isInteger(maximum) || maximum <= 0) return [];
+  const seen = new Set(attempted);
+  const rows: Deal[] = [];
+  for (const candidate of candidates) {
+    if (rows.length >= Math.min(remaining, maximum, 12)) break;
+    const row = candidate.row;
+    if (!row.property_id || seen.has(row.property_id) || candidate.status !== "unverified" ||
+        auctionStatus(row) !== "unverified") continue;
+    seen.add(row.property_id);
+    rows.push(row);
+  }
+  return rows;
+}
+
 /** Preserve a chosen tie-break order, but make fit the primary rank. */
 export function rankByMatch(rows: Deal[], matches: Map<Deal, FinancialMatch>) {
   return [...rows].filter(row => matches.has(row)).sort((a, b) =>
@@ -302,6 +321,20 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters, exclus
     const [key, descending] = numericSort[sort];
     return compareNumber(a[key], b[key], descending);
   });
+}
+
+/** Report actual cached assessment separately from sale-method eligibility. */
+export function summarizeSaleCoverage(result: ScanResult) {
+  const research = result.property_type === "Land" || result.property_type === "Apartment" ||
+    result.underwriting_inputs?.property_type === "Land" || result.underwriting_inputs?.property_type === "Apartment";
+  const rows = research ? (result.research_rows ?? []) : result.rows;
+  return {
+    analyzed: rows.length,
+    nonAuctionReported: rows.filter(row => auctionStatus(row) === "non_auction_reported").length,
+    unverified: rows.filter(row => auctionStatus(row) === "unverified").length,
+    auction: rows.filter(row => auctionStatus(row) === "auction").length,
+    valuationProxy: research ? 0 : result.rows.filter(row => row.market_value_proxy != null).length,
+  };
 }
 
 export function summarizeMarket(result: ScanResult) {
