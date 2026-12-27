@@ -8,6 +8,7 @@ import { canManageAcquisition, crmPropertyPath, safeListingLink, usd } from "./w
 import type { Deal } from "./wholesaleAnalysisModel";
 import { applyProposalSuggestions, buildSellerProposal, contactRestricted, initialProposalContact, proposalEmail, proposalPhone, sellerProposalMailto, suggestedProposalTerms, validProposedPrice } from "./sellerProposalModel";
 import { api } from "../lib/api";
+import SellerOfferDelivery from "./SellerOfferDelivery";
 import type { ProposalSuggestions, SellerProposal } from "./sellerProposalModel";
 
 export default function SellerProposalWorkspace({ row, suggestedPrice, editable, crmPropertyId }: { row: Deal; suggestedPrice: number; editable: boolean; crmPropertyId?: string }) {
@@ -124,7 +125,7 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
       }) : <p>No listing contact was supplied. Look up the current representative on the listing, then enter an email manually.</p>}
       <details className="wholesale-details" open>
         <summary>Draft a proposed offer (not binding)</summary>
-        <p>Nothing is sent or signed here. This is a draft for discussing the price and terms, not a binding offer or proof that you have funding. Review any applicable wholesaling disclosure requirements before contacting the seller.</p>
+        <p>Nothing is sent until you explicitly review and confirm delivery. This is a draft for discussing the price and terms, not a binding offer or proof that you have funding. Review any applicable wholesaling disclosure requirements before contacting the seller.</p>
         <p className="scanner-muted">The proposed price starts with the modeled seller price, not an accepted offer. {prefill.name || prefill.email ? "A single listing representative was filled in from the cached listing; verify their identity and contact information." : "No single listing representative could be identified; choose or enter one if known."} You can edit every field.</p>
         <div className="wholesale-actions">
           <button type="button" className="wholesale-button" onClick={() => fillSuggestions(suggestedProposalTerms)}>Draft suggested terms and message (free)</button>
@@ -170,6 +171,7 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
             {mailto && <a className="scanner-primary" href={mailto}>Open email draft</a>}
           </div>
           <p className="scanner-muted">To open your email app, verify the recipient and provide a valid single email address. Your email app will still require you to review and send the message yourself.</p>
+          <SellerOfferDelivery key={crmPropertyId ?? "unsaved"} propertyId={crmPropertyId} proposal={proposal} recipient={recipient} recipientName={draft.recipientName} verified={verified && !crmLoading && !crm?.failed} contacts={contacts} restricted={emailRestricted} />
         </> : <p>Enter a positive proposed price to create a draft. The modeled price button is a starting assumption only, not an accepted seller price.</p>}
         <p role="status">{status}</p>
       </details>
