@@ -20,7 +20,8 @@ from app.routers.wholesale_valuation_v4 import (
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTerms
 from app.schemas.wholesale_strategy import ListingReference
 from app.services.wholesale_underwriting_service import bundled_rehab, evaluate_strategy_case
-from app.services.wholesale_listing_evidence import listing_evidence
+from app.services.wholesale_listing_evidence import listing_evidence, listing_representation
+from app.services.wholesale_condition_evidence import listing_condition_evidence
 from app.services.wholesale_screening_rehab import estimate_screening_rehab
 
 NEIGHBORHOOD_RADII = (0.5, 1, 2, MAX_DISTANCE_MILES)
@@ -239,11 +240,11 @@ def apply_underwriting(row, rehab_allowance, terms, strategy=None, *, today=None
         target_net_income=terms.target_fee,
     )
     outputs = (
-        "buyer_purchase_closing_estimate", "buyer_resale_cost_estimate", "buyer_max_price_proxy",
+        "buyer_purchase_closing_estimate", "buyer_resale_cost_estimate", "buyer_contingency_estimate", "buyer_max_price_proxy",
         "max_seller_offer_for_target_fee", "net_assignment_at_asking_proxy", "net_margin_at_asking_pct",
         "required_seller_discount_pct", "downside_net", "upside_net", "downside_max_seller_offer",
         "downside_required_seller_discount_pct", "gross_assignment_spread_at_asking",
-        "required_seller_discount_dollars",
+        "required_seller_discount_dollars", "screened_net_exact",
     )
     row.update(dict.fromkeys(outputs))
     reference = ListingReference.model_validate(row.get("listing_reference") or {})
@@ -270,11 +271,13 @@ def apply_underwriting(row, rehab_allowance, terms, strategy=None, *, today=None
         downside_target_met=conservative["optimization"]["classification"] == "Target achieved provisionally",
         buyer_purchase_closing_estimate=round(central["buyer_closing_at_ceiling"]),
         buyer_resale_cost_estimate=round(central["disposition"]["bundled_disposition"]),
+        buyer_contingency_estimate=round(central["buyer_contingency_at_ceiling"]),
         buyer_max_price_proxy=round(central["buyer_ceiling"]),
         max_seller_offer_for_target_fee=round(seller_max) if seller_max is not None else None,
         net_assignment_at_asking_proxy=round(central["net_at_buyer_ceiling"]),
         net_margin_at_asking_pct=round(margin, 2) if margin is not None else None,
         required_seller_discount_pct=round(central["required_discount_pct"], 2) if central["required_discount_pct"] is not None else None,
+        screened_net_exact={name: case["net_at_buyer_ceiling"] for name, case in cases.items()},
         downside_net=round(conservative["net_at_buyer_ceiling"]),
         upside_net=round(optimistic["net_at_buyer_ceiling"]),
         downside_max_seller_offer=round(downside_max) if downside_max is not None else None,
@@ -367,7 +370,7 @@ def analyze(listings, sales, a, *, today=None):
     today = today or date.today()
     sales, grouped_sales = prepare_sales(sales, today)
     terms = UnderwritingTerms(bundled_holding=a.holding, bundled_resale_rate=a.resale_rate, buy_rate=a.buy_rate,
-                              investor_margin=a.investor_margin, own_cost=a.own_cost, target_fee=a.target_fee)
+                              investor_margin=a.investor_margin, own_cost=a.own_cost, buyer_contingency_rate=a.buyer_contingency_rate, target_fee=a.target_fee)
     rows, evidence = [], []
     seen_properties = set()
     for listing in listings:
@@ -444,6 +447,8 @@ def analyze(listings, sales, a, *, today=None):
             "verified_arv": None,
             "arv_verification_status": "unverified_no_renovation_evidence",
             "property_condition": "unknown",
+            "listing_condition_evidence": listing_condition_evidence(listing),
+            "listing_representation": listing_representation(listing),
             "comparable_evidence_score": valuation["score"],
             "comparable_evidence_quality": valuation["quality"],
             "evidence_score_components": valuation["components"],
