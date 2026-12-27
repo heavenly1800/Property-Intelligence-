@@ -151,3 +151,29 @@ class AuctionScreenTest(unittest.TestCase):
             self.assertEqual(evaluate({**raw,"isAuction":True}, price=94500)[1]["auction_screen"]["status"], "auction")
             clock.now.return_value = datetime(2027, 1, 4, tzinfo=timezone.utc)
             self.assertEqual(evaluate(raw, price=94500)[1]["auction_screen"]["status"], "unverified")
+
+class AvailabilityScreenTest(unittest.TestCase):
+    def test_reviewed_removal_overrules_active_named_contact_and_nonauction(self):
+        review = {"42 fixture ave example oh 43611": {
+            "status": "unavailable", "source": "https://broker.example/property",
+            "observation": "Source recorded listing removed.", "checked_on": "2026-12-27"}}
+        raw = {"formattedAddress": "42 Fixture Avenue, Example, OH 43611", "status":"Active",
+               "listingAgent":{"name":"Fixture Realty"}, "isAuction":False}
+        with patch.dict("os.environ", {"WHOLESALE_LISTING_AVAILABILITY_REVIEWS": json.dumps(review)}):
+            self.assertEqual(evaluate(raw)[1]["auction_screen"]["status"], "unavailable")
+            self.assertEqual(evaluate({**raw,"formattedAddress":"43 Fixture Avenue, Example, OH 43611"})[1]["auction_screen"]["status"], "non_auction_reported")
+            self.assertEqual(evaluate({**raw,"isAuction":True})[1]["auction_screen"]["status"], "auction")
+
+    def test_inactive_structured_status_and_latest_listing_history(self):
+        raw = {"status":"Active","isAuction":False}
+        for status in ("Off Market", "Pending", "Sold", "Withdrawn", "Expired", "Canceled"):
+            self.assertEqual(evaluate({**raw,"listingStatus":status})[1]["auction_screen"]["status"], "unavailable")
+        history = {"2026-01-01":{"event":"Sale Listing"},"2026-01-10":{"event":"Listing removed"}}
+        self.assertEqual(evaluate({**raw,"history":history})[1]["auction_screen"]["status"], "unavailable")
+        history["2026-01-20"]={"event":"Listed for sale"}
+        self.assertEqual(evaluate({**raw,"history":history})[1]["auction_screen"]["status"], "non_auction_reported")
+        self.assertEqual(evaluate({**raw,"history":{"2026-01-01":{"event":"Sold"},"2026-01-02":{"event":"Sale Listing"}}})[1]["auction_screen"]["status"], "non_auction_reported")
+
+    def test_invalid_review_config_fails_closed(self):
+        with patch.dict("os.environ", {"WHOLESALE_LISTING_AVAILABILITY_REVIEWS": "not-json"}):
+            self.assertEqual(evaluate({"isAuction":False})[1]["auction_screen"]["status"], "unverified")
