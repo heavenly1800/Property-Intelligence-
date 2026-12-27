@@ -68,6 +68,84 @@ export function preferredNegotiationNet(row: Deal, band: ScenarioName): number |
   return value - sellerFloor - cost;
 }
 
+export const minimumMatchPercent = 80;
+export type FinancialMatch = {
+  percent: number;
+  conservative: number;
+  central: number;
+};
+type ScreenRejection = "price" | "terms" | "evidence" | "nonPositive" | "belowTarget";
+export type MatchScreen = {
+  rows: Deal[];
+  matches: Map<Deal, FinancialMatch>;
+  rejected: Record<ScreenRejection, number>;
+};
+
+/** Match is fit to the chosen financial constraints, not a chance of closing.
+ *  All price/transaction restrictions are hard gates, never averaged away. */
+export function screenFinancialMatches(
+  rows: Deal[], minimum: number, maximum: number, target: number,
+  exclusions: readonly Exclusion[] = defaultExclusions,
+  strategyMode?: "listed_assignment" | "investor_value",
+): MatchScreen {
+  const matches = new Map<Deal, FinancialMatch>();
+  const rejected = { price: 0, terms: 0, evidence: 0, nonPositive: 0, belowTarget: 0 };
+  for (const row of rows) {
+    if (![minimum, maximum, row.asking_price].every(Number.isFinite) || minimum < 0 ||
+      maximum <= 0 || minimum > maximum || row.asking_price < minimum || row.asking_price > maximum || row.asking_price <= 0) {
+      rejected.price++;
+      continue;
+    }
+    const assessment = assessAcquisition(row, exclusions);
+    const restrictiveTerms = row.acquisition_evidence?.transactions.some(item =>
+      (item.certainty === "explicit" || item.certainty === "reported") &&
+      (item.kind === "non_assignable" || exclusions.includes(item.kind as Exclusion) ||
+       (item.kind === "foreclosure_unspecified" && exclusions.includes("foreclosure"))));
+    const invalidPrice = Boolean(row.acquisition_evidence?.price_warnings.length ||
+      row.listing_anomalies?.some(flag => flag.startsWith("extreme asking price")));
+    if (assessment.view === "excluded" || restrictiveTerms || invalidPrice ||
+        row.strategy_analysis?.conservative?.mode === "listed_assignment" &&
+        row.strategy_analysis.conservative.status === impossible) {
+      rejected.terms++;
+      continue;
+    }
+    const listed = strategyMode === "listed_assignment" || row.strategy_analysis?.central?.mode === "listed_assignment";
+    if (!Number.isFinite(target) || target < 0 || row.market_value_proxy == null ||
+      !Number.isFinite(row.market_value_proxy) || row.market_value_proxy <= 0 ||
+      (listed && (row.strategy_analysis?.conservative?.mode !== "listed_assignment" ||
+        row.strategy_analysis?.central?.mode !== "listed_assignment"))) {
+      rejected.evidence++;
+      continue;
+    }
+    const conservative = preferredNegotiationNet(row, "conservative");
+    const central = preferredNegotiationNet(row, "central");
+    if (conservative == null || central == null || !Number.isFinite(conservative) || !Number.isFinite(central)) {
+      rejected.evidence++;
+      continue;
+    }
+    if (conservative <= 0 || central <= 0) {
+      rejected.nonPositive++;
+      continue;
+    }
+    // The target is optional. With no target, 100% just means that the hard
+    // criteria and positive-profit test passed; it never implies certainty.
+    // Cap/floor after calculating the bounded target attainment ratio.
+    const percent = target === 0 ? 100 : Math.min(100, Math.floor(conservative / target * 100 + 1e-9));
+    if (percent < minimumMatchPercent) {
+      rejected.belowTarget++;
+      continue;
+    }
+    matches.set(row, { percent, conservative, central });
+  }
+  return { rows: [...matches.keys()], matches, rejected };
+}
+
+/** Preserve a chosen tie-break order, but make fit the primary rank. */
+export function rankByMatch(rows: Deal[], matches: Map<Deal, FinancialMatch>) {
+  return [...rows].filter(row => matches.has(row)).sort((a, b) =>
+    matches.get(b)!.percent - matches.get(a)!.percent);
+}
+
 function compareNumber(left: number | null | undefined, right: number | null | undefined, descending: boolean) {
   if (left == null || right == null) return left == null ? (right == null ? 0 : 1) : -1;
   return descending ? right - left : left - right;
