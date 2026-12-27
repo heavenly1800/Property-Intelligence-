@@ -9,6 +9,7 @@ import { auctionStatus } from "./wholesaleAcquisitionModel";
 import { filterSaved, savedMarket, savedStrategy } from "./savedOpportunitiesModel";
 import type { SavedOpportunitySummary } from "./savedOpportunitiesModel";
 import "./WholesaleScanner.css";
+import DealComparisonWorkspace from "./DealComparisonWorkspace";
 
 type LoadState = { status: "loading" } | { status: "ready"; rows: SavedOpportunitySummary[] } |
   { status: "forbidden" } | { status: "error"; message: string };
@@ -94,6 +95,7 @@ function Workspace() {
     </div>}
     {state.status === "ready" && rows.length === 0 && <p>No saved wholesale opportunities. Save an opportunity from the Find properties to see it here.</p>}
     {rows.length > 0 && <>
+      <DealComparisonWorkspace rows={rows} />
       <div className="command-card scanner-cards">
         <label className="wholesale-field">Search address
           <input value={address} onChange={event => setAddress(event.target.value)} /></label>

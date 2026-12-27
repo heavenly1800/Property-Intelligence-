@@ -8,6 +8,7 @@ from app.infrastructure.database.supabase import service_supabase
 from app.infrastructure.database.wholesale_opportunity_repository import WholesaleOpportunityRepository
 from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES, SaveOpportunityInput, ScanInput, UpdateOpportunityInput
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
+from app.schemas.wholesale_opportunity import ProviderPropertyType
 from app.services.repair_cost_service import RepairCostService
 from app.services.wholesale_screening_rehab import catalog_revision, load_screening_catalog
 from app.services.investor_records import InvestorRecordInput, search_investor_records
@@ -293,3 +294,28 @@ def update_saved_underwriting(property_id: str, data: UpdateOpportunityInput, re
     local_only(request)
     ctx = require_permission("crm.manage")
     return update_opportunity(ctx.organization_id, ctx.user_id, property_id, data)
+
+
+@router.get('/watchlist-snapshot')
+def watchlist_snapshot(
+    request: Request,
+    city: Annotated[str, Query(min_length=1, max_length=100)],
+    state: Annotated[str, Query(pattern=r'^[A-Za-z]{2}$')],
+    property_type: Annotated[ProviderPropertyType, Query()] = "Single Family",
+):
+    """Observe an existing cached listing page only, with scanner access controls."""
+    from app.services.wholesale_watchlist_snapshot import read_snapshot
+    local_only(request)
+    ctx = require_permission("analysis.read")
+    if ctx.role != "viewer":
+        require_permission("analysis.manage")
+    if not city.strip():
+        raise HTTPException(422, "Enter a city.")
+    try:
+        if ctx.role == "viewer" and live_allowance(ctx.user_id) is None:
+            raise HTTPException(403, "Market search is not enabled for your account.")
+        return read_snapshot(service_supabase, city.strip(), state.upper(), property_type)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Cached listing snapshot unavailable. No live request was made.") from None

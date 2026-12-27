@@ -233,9 +233,13 @@ export type Terms = {
   resale_other: number;
 };
 
+export type RepairSource = "manual_estimate" | "regional_allowance" | "contractor_quote" | "prior_actual_reference" | "template_reference";
+export type MaterialLaborRates = { material_low: number; material_high: number; labor_low: number; labor_high: number };
 export type RepairAllowance = {
   category: string; unit: string; quantity: number; unit_cost_low: number; unit_cost_high: number;
   minimum_low: number; minimum_high: number; override: number | null;
+  source_kind?: RepairSource | null; source_detail?: string | null;
+  material_labor?: MaterialLaborRates | null;
 };
 export type RepairScope = { profile_name: string | null; contingency_rate: number; items: RepairAllowance[] };
 

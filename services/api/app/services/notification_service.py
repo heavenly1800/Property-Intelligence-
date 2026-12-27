@@ -27,6 +27,9 @@ class NotificationService:
   for task in tasks:
    if task.get("status") in ("completed","cancelled") or not (due:=cls.dt(task.get("due_at"))):continue
    delta=(due.date()-today).days;entity=task["task_id"];state=due.isoformat()
+   reminder=cls.dt(task.get("reminder_at"))
+   if reminder and reminder<=now<due:
+    out.append(cls.candidate(pid,"custom","info",task.get("title") or "Follow-up reminder","Scheduled follow-up reminder is due. Review this task in your workspace.","task",entity,reminder,"follow_up_reminder:"+reminder.isoformat()+":"+state,{"due_at":state,"reminder_at":reminder.isoformat()}))
    if due<now:kind,severity="overdue_follow_up","high"
    elif delta==0:kind,severity="follow_up_due_today","warning"
    elif delta<=s.NOTIFICATION_FOLLOW_UP_DUE_SOON_DAYS:kind,severity="follow_up_due_soon","info"

@@ -61,6 +61,30 @@ class RegionalRepairCostEngineTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
                 RepairScope(items=[{**allowance, **invalid}])
 
+    def test_itemized_material_labor_and_source_are_assumptions_not_extra_costs(self):
+        allowance = {"category": "flooring", "unit": "square foot", "quantity": 100,
+                     "unit_cost_low": 5, "unit_cost_high": 9, "minimum_low": 700, "minimum_high": 750,
+                     "source_kind": "contractor_quote", "source_detail": "Fixture user-entered quote",
+                     "material_labor": {"material_low": 3, "material_high": 4, "labor_low": 2, "labor_high": 5}}
+        scope = RepairScope(items=[allowance, {**allowance, "override": 0}], contingency_rate=.10)
+        result = RepairCostService.price_scenario(scope)
+        self.assertEqual(result["totals"], {"low":770, "central":880, "high":990})
+        self.assertEqual(result["items"][0]["source_kind"], "contractor_quote")
+        self.assertEqual(result["items"][0]["material_labor"], allowance["material_labor"])
+        self.assertEqual(result["condition"], "unknown")
+        for invalid in (
+            {"source_kind": "verified_contractor_actual"},
+            {"source_detail": "x"*241},
+            {"unit_cost_low": 6},
+            {"material_labor": {**allowance["material_labor"], "labor_low": 8}},
+            {"material_labor": {**allowance["material_labor"], "labor_high": -1}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                RepairScope(items=[{**allowance, **invalid}])
+        with self.assertRaises(ValidationError):
+            RepairScope(items=[{"category": "fixture", "unit": "sf", "quantity": 100_000,
+                                "unit_cost_low": 100_000, "unit_cost_high": 1_000_000}])
+
     def test_minimum_job_cost_for_unknown_quantity(self):
         result = RepairCostService.price_analysis([{"category": "flooring", "description": "Visible damage", "area": "room"}], {}, PROFILES, ITEMS)
         self.assertEqual(result["items"][0]["extended_cost_low"], 500); self.assertEqual(result["items"][0]["extended_cost_high"], 1000)

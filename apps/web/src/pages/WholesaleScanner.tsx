@@ -37,6 +37,7 @@ import { maximumSearchPrice, prepareSearch, rememberSearch, validSearchBounds, v
 import type { RecentSearch } from "./wholesaleSearchHistory";
 import { cacheDate, completeCache, findCachedMarket, liveCacheAllowed, validCacheInventory, listingFreshness } from "./wholesaleCacheInventory";
 import type { CachedMarket } from "./wholesaleCacheInventory";
+import MarketWatchlists from "./MarketWatchlists";
 import "./WholesaleScanner.css";
 
 const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type" | "repair_catalog_revision">, string> = {
@@ -566,6 +567,8 @@ export default function WholesaleScanner() {
           <p className="scanner-muted">{liveMode ? "Confirm before searching. Up to two listing-data requests may be used." :
             cachedMarket ? "Live search stays off for markets with any stored page." : !cacheAllowsLive ? "Live search is off until the cache check confirms this is an uncached market." : !allowedLive ? "New searches are unavailable until your search allowance is confirmed. You can still search saved listings." : "Saved listings use no credits. A live search fetches missing listings or sales data."}</p>
         </form>
+        {searchAllowed && <MarketWatchlists current={{city,state,minimum:minimumPrice,maximum:inputs.max_price,
+          propertyType:inputs.property_type??"Single Family",target:inputs.target_fee}} disabled={busy} load={resetSearch}/>}
         {error && <p className="scanner-error" role="alert">{error}</p>}
         <p className="scanner-muted" role="status">{busy ? "Searching market…" : error ? "Search unsuccessful." : result ? (researchResult ? `${result.research_rows?.length ?? 0} research listings found.` : `${result.screened} properties screened.`) : ""}</p>
       </section>

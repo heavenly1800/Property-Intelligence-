@@ -1,0 +1,25 @@
+.pipeline-workspace {max-width:1600px;}
+.pipeline-tools {display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-block:12px;}
+.pipeline-tools .wholesale-field {flex:1 1 170px;}
+.pipeline-board {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;align-items:start;margin-block:20px;}
+.pipeline-column {min-width:0;display:grid;gap:10px;}
+.pipeline-column-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid var(--scanner-border);}
+.pipeline-column-heading h2 {font-size:1.05rem;margin:0;}
+.pipeline-column-heading span {background:var(--scanner-light);color:var(--scanner-ink);padding:4px 10px;border-radius:6px;font-weight:700;}
+.pipeline-card {min-width:0;padding:14px;}
+.pipeline-card h3 {margin:10px 0;overflow-wrap:anywhere;}
+.pipeline-card details {padding-block:8px;border-top:1px solid var(--scanner-border);}
+.pipeline-card summary {min-height:36px;display:flex;align-items:center;cursor:pointer;}
+.pipeline-card form {display:grid;gap:6px;}
+.pipeline-card form button {justify-self:start;}
+.pipeline-overdue {color:var(--pi-warning,#854800);font-weight:700;}
+.pipeline-empty {padding:10px 14px;color:var(--scanner-muted);}
+.pipeline-tasks {list-style:none;padding:0;}
+.pipeline-tasks li {display:flex;flex-wrap:wrap;align-items:start;justify-content:space-between;gap:6px;padding:10px 0;border-top:1px solid var(--scanner-border);}
+.pipeline-tasks small {display:block;margin:2px 0;overflow-wrap:anywhere;}
+.pipeline-task-panel h4 {margin:6px 0;}
+@media(max-width:620px) { .pipeline-board {grid-template-columns:minmax(0,1fr);} .pipeline-tools {align-items:stretch;} }
+.pipeline-card summary::before {content:"▸";margin-inline-end:7px;}
+.pipeline-card details[open] > summary::before {content:"▾";}
+.pipeline-legacy-list > a > div {background:var(--pi-panel,#fff)!important;border:1px solid var(--scanner-border);}
+.pipeline-legacy-list > a > div > p:last-child span {color:var(--pi-warning,#854800)!important;}

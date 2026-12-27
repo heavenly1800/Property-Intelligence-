@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { api } from "../lib/api";
 import { StrategyControls } from "./WholesaleStrategy";
 import { scenarioNames, usd } from "./wholesaleAnalysisModel";
-import type { Catalog, Deal, RepairAllowance, ScanResult, ScenarioName, Terms, UnderwritingDraft, UnderwritingResult } from "./wholesaleAnalysisModel";
+import type { Catalog, Deal, MaterialLaborRates, RepairAllowance, RepairScope, RepairSource, ScanResult, ScenarioName, Terms, UnderwritingDraft, UnderwritingResult } from "./wholesaleAnalysisModel";
+import { applyItemizedBudget, emptyManualRepair, hasRepairOverrides, previewRepairBudget, repairSourceLabels, splitRepairRates } from "./repairBudgetModel";
+import { PreviousRepairCosts, RepairTemplateTools, useRepairBudgetLibrary } from "./RepairBudgetTools";
 
 type DraftSetter = Dispatch<SetStateAction<UnderwritingDraft>>;
 
@@ -136,10 +138,50 @@ export function UnderwritingControls({ draft, setDraft, restore }: {
   </section>;
 }
 
-const emptyAllowance: RepairAllowance = {
-  category: "Manual allowance", unit: "lump sum", quantity: 1,
-  unit_cost_low: 0, unit_cost_high: 0, minimum_low: 0, minimum_high: 0, override: null,
-};
+function SplitRateControls({ item, onChange }: {
+  item: RepairAllowance; onChange: (value: RepairAllowance) => void;
+}) {
+  const [entering, setEntering] = useState(false);
+  const [parts, setParts] = useState<Record<keyof MaterialLaborRates, number | null>>({
+    material_low: null, material_high: null, labor_low: null, labor_high: null,
+  });
+  const fields = [
+    ["material_low", "Material per unit low ($)"], ["material_high", "Material per unit high ($)"],
+    ["labor_low", "Labor per unit low ($)"], ["labor_high", "Labor per unit high ($)"],
+  ] as const;
+  const allValid = Object.values(parts).every(n => n != null && Number.isFinite(n) && n >= 0 && n <= 100_000_000);
+  const valid = allValid && parts.material_low! <= parts.material_high! && parts.labor_low! <= parts.labor_high! &&
+    parts.material_high! + parts.labor_high! <= 100_000_000;
+  if (item.material_labor) return <>
+    <p>Combined rate: {usd(item.unit_cost_low)}–{usd(item.unit_cost_high)} per {item.unit}.</p>
+    <div className="wholesale-fields">{fields.map(([field, label]) => <NumberField key={field} label={label} value={item.material_labor![field]} onChange={value =>
+      onChange(splitRepairRates(item, {...item.material_labor!, [field]: value ?? 0}))} />)}</div>
+    <button className="wholesale-button" type="button"
+      onClick={() => {onChange({...item, material_labor: null});setEntering(false);}}>Keep combined rates only</button>
+  </>;
+  return <>
+    <div className="wholesale-fields">
+      <NumberField label="Combined unit allowance low ($)" value={item.unit_cost_low} onChange={value =>
+        onChange({...item, unit_cost_low: value ?? 0, source_kind: "manual_estimate", source_detail: null})} />
+      <NumberField label="Combined unit allowance high ($)" value={item.unit_cost_high} onChange={value =>
+        onChange({...item, unit_cost_high: value ?? 0, source_kind: "manual_estimate", source_detail: null})} />
+    </div>
+    {!entering ? <button className="wholesale-button" type="button" onClick={() => {
+      setParts({material_low: null, material_high: null, labor_low: null, labor_high: null});
+      setEntering(true);
+    }}>Enter separate material and labor rates</button> : <>
+      <p>Enter your own split; a combined regional rate does not tell us how much labor or materials cost individually.</p>
+      <div className="wholesale-fields">{fields.map(([field,label]) => <NumberField key={field} label={label}
+        value={parts[field]} onChange={value => setParts(current => ({...current,[field]:value}))} />)}</div>
+      <div className="wholesale-actions">
+        <button className="wholesale-button" disabled={!valid} type="button" onClick={() => {
+          if (valid) {onChange(splitRepairRates(item, parts as MaterialLaborRates));setEntering(false);}
+        }}>Use this split in working line</button>
+        <button className="wholesale-button" type="button" onClick={() => setEntering(false)}>Cancel split</button>
+      </div>
+    </>}
+  </>;
+}
 
 export function RehabilitationControls({ row, market, draft, setDraft, result }: {
   row: Deal; market: Pick<ScanResult, "city" | "state">; draft: UnderwritingDraft; setDraft: DraftSetter; result: UnderwritingResult | null;
@@ -148,15 +190,26 @@ export function RehabilitationControls({ row, market, draft, setDraft, result }:
   const [catalogItem, setCatalogItem] = useState("");
   const [catalogStatus, setCatalogStatus] = useState("");
   const [loading, setLoading] = useState(false);
-  const scope = draft.repair_scope;
+  const [scope, setScope] = useState<RepairScope | null>(draft.repair_scope);
+  const [replaceOverrides, setReplaceOverrides] = useState(false);
+  const [appliedMessage, setAppliedMessage] = useState("");
+  const library = useRepairBudgetLibrary();
+  const city = row.city ?? market.city ?? "";
+  const state = row.state ?? market.state ?? "";
+  useEffect(() => {
+    setScope(draft.repair_scope); setReplaceOverrides(false);
+  }, [draft.repair_scope]);
+  const preview = previewRepairBudget(scope);
+  const overrides = hasRepairOverrides(draft);
+  const changed = JSON.stringify(scope) !== JSON.stringify(draft.repair_scope);
+  const active = result?.scenarios.central.rehab_basis === "itemized_scope";
 
   async function loadCatalog() {
     setLoading(true);
     setCatalogStatus("");
     try {
       const query = new URLSearchParams({
-        city: row.city ?? market.city ?? "", state: row.state ?? market.state ?? "",
-        county: row.county ?? "", zip_code: row.zip_code ?? "",
+        city, state, county: row.county ?? "", zip_code: row.zip_code ?? "",
       });
       const response = await api.get<Catalog>("/wholesale-scanner/repair-catalog?" + query);
       setCatalog(response);
@@ -168,46 +221,74 @@ export function RehabilitationControls({ row, market, draft, setDraft, result }:
     }
   }
 
+  function editScope(change: (current: RepairScope | null) => RepairScope | null) {
+    setScope(change);
+    setReplaceOverrides(false);
+    setAppliedMessage("");
+  }
   function add(allowance: RepairAllowance, regional?: Catalog) {
-    setDraft(current => {
-      const existing = current.repair_scope;
-      if (existing && existing.items.length >= 30) return current;
-      return { ...current, repair_scope: {
-        profile_name: regional?.profile.profile_name ?? existing?.profile_name ?? null,
-        contingency_rate: existing?.contingency_rate ?? (regional ? regional.contingency_pct / 100 : 0),
+    editScope(existing => {
+      if (existing && existing.items.length >= 30) return existing;
+      return {
+        // The actual source lives on each line, not on a mixed-rate profile.
+        profile_name: existing ? existing.profile_name === (regional?.profile.profile_name ?? null)
+          ? existing.profile_name : null : regional?.profile.profile_name ?? null,
+        // Don't stack (or silently replace) contingencies when adding more lines.
+        contingency_rate: existing?.contingency_rate ?? 0,
         items: [...(existing?.items ?? []), { ...allowance }],
-      } };
+      };
     });
   }
-
-  function updateItem(index: number, updates: Partial<RepairAllowance> | null) {
-    setDraft(current => {
-      const existing = current.repair_scope;
-      if (!existing) return current;
-      const items = updates === null ? existing.items.filter((_, i) => i !== index)
-        : existing.items.map((item, i) => i === index ? { ...item, ...updates } : item);
-      return { ...current, repair_scope: items.length ? { ...existing, items } : null };
+  function replaceItem(index: number, replacement: RepairAllowance | null) {
+    editScope(existing => {
+      if (!existing) return existing;
+      const items = replacement === null ? existing.items.filter((_, i) => i !== index)
+        : existing.items.map((item, i) => i === index ? replacement : item);
+      return items.length ? {...existing, items,
+        profile_name: items.every(item => item.source_kind === "regional_allowance") &&
+          items.every(item => item.source_detail === items[0].source_detail) ? existing.profile_name : null
+      } : null;
     });
+  }
+  function manualChange(index: number, item: RepairAllowance, update: Partial<RepairAllowance>) {
+    const rateEdited = "unit_cost_low" in update || "unit_cost_high" in update;
+    const sourceEdited = Object.keys(update).some(key => key !== "quantity");
+    replaceItem(index, {...item, ...update, ...(sourceEdited ? {source_kind: "manual_estimate" as const, source_detail: null} : {}),
+      ...(rateEdited ? {material_labor: null} : {}),
+    });
+  }
+  function apply() {
+    if (!scope || !preview || (overrides && !replaceOverrides)) return;
+    setDraft(current => applyItemizedBudget(current, scope, replaceOverrides));
+    setAppliedMessage("Itemized budget applied to all three estimates. Review the updated calculation and save the deal when ready.");
+    setReplaceOverrides(false);
   }
 
   const rate = catalog?.items.find(item => item.category === catalogItem);
   return <section className="command-card" aria-labelledby="wholesale-rehab">
-    <h2 id="wholesale-rehab">Rehabilitation</h2>
-    <p>Property condition is unknown. Select only scope you intend to underwrite. Verify quantities and labor and material allowances before use.</p>
-    {!scope && <NumberField label="Central rehab allowance ($)" value={draft.rehab_allowance}
+    <h2 id="wholesale-rehab">Repair budget</h2>
+    <p>Start with an estimate, then add only repairs you expect to be needed. Listing descriptions and photo observations are clues, not inspections. A regional rate is an editable combined material and labor allowance, not a contractor bid.</p>
+    <p><strong>Current middle estimate: {result ? usd(result.scenarios.central.rehab_cost) : "Waiting for calculation"}</strong>
+      {" · "}{active ? "Itemized budget" : result?.scenarios.central.rehab_basis === "manual_override" ? "Manual or photo-based override" : draft.repair_scope ? "Itemized assumption" : "Bundled allowance"}</p>
+    {!draft.repair_scope && <NumberField label="Central bundled repair allowance ($)" value={draft.rehab_allowance}
       onChange={value => setDraft(current => ({ ...current, rehab_allowance: value ?? 0 }))} />}
     <details className="wholesale-details">
-      <summary>Itemized repairs and regional pricing</summary>
-      <p>Adding a line replaces the bundled rehab estimate across scenarios. A scenario total override takes precedence.</p>
+      <summary>Build an itemized repair budget{changed ? " · unapplied changes" : ""}</summary>
+      <p>These changes stay in your working budget until you choose Apply. If you leave Technical view, unapplied edits may be lost; save them as a template or apply first.</p>
+      <RepairTemplateTools scope={scope} load={next => editScope(() => next)} library={library} />
+      {library.notice && <p role="alert">{library.notice}</p>}
       <div className="wholesale-actions">
         <button className="wholesale-button" type="button" disabled={loading} onClick={() => void loadCatalog()}>
           {loading ? "Loading rates…" : catalog ? "Reload regional rates" : "Load regional rates"}
         </button>
         <button className="wholesale-button" type="button" disabled={(scope?.items.length ?? 0) >= 30}
-          onClick={() => add(emptyAllowance)}>Add manual line</button>
-        {scope && <button className="wholesale-button" type="button"
-          onClick={() => setDraft(current => ({ ...current, repair_scope: null }))}>Use bundled rehab</button>}
+          onClick={() => add(emptyManualRepair)}>Add manual line</button>
+        {changed && <button className="wholesale-button" type="button"
+          onClick={() => editScope(() => draft.repair_scope)}>Reset working budget</button>}
+        {draft.repair_scope && <button className="wholesale-button" type="button"
+          onClick={() => {setAppliedMessage("");setDraft(current => ({ ...current, repair_scope: null }));}}>Stop using itemized budget</button>}
       </div>
+      {draft.repair_scope && <small>Stopping the itemized budget returns to the bundled allowance, unless you have a separate manual or photo override.</small>}
       {catalogStatus && <p role="status">{catalogStatus}</p>}
       {catalog && <>
         <p>{catalog.profile.profile_name} · {catalog.match_reason} · Effective {catalog.profile.effective_date}</p>
@@ -219,43 +300,67 @@ export function RehabilitationControls({ row, market, draft, setDraft, result }:
             onClick={() => rate && add({
               category: rate.category, unit: rate.unit_type, quantity: 1, unit_cost_low: rate.cost_low_per_unit,
               unit_cost_high: rate.cost_high_per_unit, minimum_low: rate.minimum_job_cost_low,
-              minimum_high: rate.minimum_job_cost_high, override: null,
+              minimum_high: rate.minimum_job_cost_high, override: null, source_kind: "regional_allowance",
+              source_detail: (`${catalog.profile.profile_name} · ${catalog.match_reason} · effective ${catalog.profile.effective_date}`).slice(0, 240),
             }, catalog)}>Add regional line</button>
         </div>
-        {rate && <p>{usd(rate.cost_low_per_unit)}–{usd(rate.cost_high_per_unit)} per {rate.unit_type}. {rate.labor_material_notes}</p>}
+        {rate && <p>{usd(rate.cost_low_per_unit)}–{usd(rate.cost_high_per_unit)} per {rate.unit_type}, combined. {rate.labor_material_notes}</p>}
       </>}
       {scope && <>
-        {scope.profile_name && <p>Rate profile used in scope · {scope.profile_name}</p>}
-        <NumberField label="Rehab contingency (%)" value={Number((scope.contingency_rate * 100).toFixed(6))} max={100}
-          onChange={value => setDraft(current => current.repair_scope
-            ? { ...current, repair_scope: { ...current.repair_scope, contingency_rate: (value ?? 0) / 100 } }
-            : current)} />
-        {scope.items.map((item, index) => <fieldset key={index} className="wholesale-fields">
+        <NumberField label="Separate repair-only buffer (%)" value={Number((scope.contingency_rate * 100).toFixed(6))} max={100}
+          onChange={value => editScope(existing => existing
+            ? { ...existing, contingency_rate: (value ?? 0) / 100 } : existing)} />
+        <p>The repair-only buffer defaults to 0%. The separate buyer project reserve ({Number(((draft.terms.buyer_contingency_rate ?? 0) * 100).toFixed(2))}% of modeled non-purchase costs) already covers repair costs among other expenses. Only add a repair-specific reserve if you deliberately want both.
+          {catalog && <> The regional catalog suggests {catalog.contingency_pct}% for a repair-only buffer, not automatically applied.</>}</p>
+        {scope.items.map((item, index) => <fieldset key={index}>
           <legend>Repair line {index + 1}</legend>
-          <label className="wholesale-field"><span>Category</span><input value={item.category} maxLength={120}
-            onChange={event => updateItem(index, { category: event.target.value })} /></label>
-          <label className="wholesale-field"><span>Unit</span><input value={item.unit} maxLength={120}
-            onChange={event => updateItem(index, { unit: event.target.value })} /></label>
-          <NumberField label="Quantity" value={item.quantity} max={100_000} onChange={value => updateItem(index, { quantity: value ?? 0 })} />
-          <NumberField label="Unit allowance low ($)" value={item.unit_cost_low} onChange={value => updateItem(index, { unit_cost_low: value ?? 0 })} />
-          <NumberField label="Unit allowance high ($)" value={item.unit_cost_high} onChange={value => updateItem(index, { unit_cost_high: value ?? 0 })} />
-          <NumberField label="Minimum job cost low ($)" value={item.minimum_low} onChange={value => updateItem(index, { minimum_low: value ?? 0 })} />
-          <NumberField label="Minimum job cost high ($)" value={item.minimum_high} onChange={value => updateItem(index, { minimum_high: value ?? 0 })} />
-          <NumberField label="Line total override ($)" value={item.override} onChange={value => updateItem(index, { override: value })} />
-          <button className="wholesale-button" type="button" onClick={() => updateItem(index, null)}>Remove line {index + 1}</button>
+          <div className="wholesale-fields">
+            <label className="wholesale-field"><span>Category</span><input value={item.category} maxLength={120}
+              onChange={event => manualChange(index, item, { category: event.target.value })} /></label>
+            <label className="wholesale-field"><span>Unit</span><input value={item.unit} maxLength={120}
+              onChange={event => manualChange(index, item, { unit: event.target.value })} /></label>
+            <NumberField label="Quantity" value={item.quantity} max={100_000} onChange={value => manualChange(index, item, { quantity: value ?? 0 })} />
+            <label className="wholesale-field"><span>Cost source</span><select value={item.source_kind ?? "manual_estimate"} onChange={event => {
+              const kind = event.target.value as RepairSource;
+              if (kind === "manual_estimate" || kind === "contractor_quote")
+                replaceItem(index, {...item, source_kind: kind, source_detail: null});
+            }}>
+              <option value="manual_estimate">{repairSourceLabels.manual_estimate}</option>
+              <option value="contractor_quote">{repairSourceLabels.contractor_quote}</option>
+              {item.source_kind && !["manual_estimate", "contractor_quote"].includes(item.source_kind) &&
+                <option value={item.source_kind}>{repairSourceLabels[item.source_kind]}</option>}
+            </select></label>
+          </div>
+          {item.source_detail && <p className="scanner-muted">{item.source_detail}</p>}
+          <SplitRateControls key={JSON.stringify([item.category, item.unit])} item={item} onChange={next => replaceItem(index, next)} />
+          <div className="wholesale-fields">
+            <NumberField label="Minimum job cost low ($)" value={item.minimum_low} onChange={value => manualChange(index, item, { minimum_low: value ?? 0 })} />
+            <NumberField label="Minimum job cost high ($)" value={item.minimum_high} onChange={value => manualChange(index, item, { minimum_high: value ?? 0 })} />
+            <NumberField label="Line total override ($)" value={item.override} onChange={value => manualChange(index, item, { override: value })} placeholder="Use quantity and rates" />
+          </div>
+          <p><small>Minimums are floors, not extra fees. A line total override replaces all per-unit costs and minimums for that item.</small></p>
+          {preview && <p><strong>Line estimate: {usd(preview.items[index].low)}–{usd(preview.items[index].high)}</strong></p>}
+          <PreviousRepairCosts key={JSON.stringify([item.category, item.unit, city, state])} item={item} city={city} state={state}
+            library={library} useRates={next => replaceItem(index, next)} />
+          <button className="wholesale-button" type="button" onClick={() => replaceItem(index, null)}>Remove line {index + 1}</button>
         </fieldset>)}
-        {result?.rehab && <div className="wholesale-table"><table>
-          <caption>Itemized rehab totals</caption>
-          <thead><tr><th scope="col">Allowance</th><th scope="col">Low</th><th scope="col">Central</th><th scope="col">High</th></tr></thead>
+        {preview ? <div className="wholesale-table"><table>
+          <caption>Working budget preview (rounded; server recalculates when applied)</caption>
+          <thead><tr><th scope="col">Allowance</th><th scope="col">Low</th><th scope="col">Middle</th><th scope="col">High</th></tr></thead>
           <tbody>
-            {result.rehab.items.map((item, index) => <tr key={index}><th scope="row">{item.category}</th>
+            {preview.items.map((item, index) => <tr key={index}><th scope="row">{scope.items[index].category}</th>
               <td>{usd(item.low)}</td><td>{usd(item.central)}</td><td>{usd(item.high)}</td></tr>)}
-            <tr><th scope="row">Subtotal</th><td>{usd(result.rehab.subtotals.low)}</td><td>{usd(result.rehab.subtotals.central)}</td><td>{usd(result.rehab.subtotals.high)}</td></tr>
-            <tr><th scope="row">Contingency</th><td>{usd(result.rehab.contingencies.low)}</td><td>{usd(result.rehab.contingencies.central)}</td><td>{usd(result.rehab.contingencies.high)}</td></tr>
-            <tr><th scope="row">Total</th><td>{usd(result.rehab.totals.low)}</td><td>{usd(result.rehab.totals.central)}</td><td>{usd(result.rehab.totals.high)}</td></tr>
-          </tbody>
-        </table></div>}
+            {([["Subtotal", preview.subtotal], ["Repair-only buffer", preview.buffer], ["Total", preview.total]] as const).map(([name, cost]) =>
+              <tr key={name}><th scope="row">{name}</th><td>{usd(cost.low)}</td><td>{usd(cost.central)}</td><td>{usd(cost.high)}</td></tr>)}
+          </tbody></table></div> : <p role="alert" className="wholesale-warning">Check that every category and unit is present, amounts are valid and high costs are at least low costs. Total repair costs must not exceed $100,000,000.</p>}
+        {overrides && <label><input type="checkbox" checked={replaceOverrides} onChange={e => setReplaceOverrides(e.target.checked)} />
+          Replace all existing photo-based or manual repair total overrides with this itemized budget.</label>}
+        <div className="wholesale-actions">
+          <button type="button" className="scanner-primary" disabled={!preview || (overrides && !replaceOverrides) || (!changed && !overrides)}
+            onClick={apply}>{!changed && !overrides ? "Budget already applied" : "Apply working budget to all three estimates"}</button>
+        </div>
       </>}
+      {appliedMessage && <p role="status">{appliedMessage}</p>}
     </details>
   </section>;
 }
