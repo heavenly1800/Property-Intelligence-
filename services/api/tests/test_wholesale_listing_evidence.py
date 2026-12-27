@@ -106,6 +106,29 @@ class AuctionScreenTest(unittest.TestCase):
         for raw in ({}, {"listingType":"Standard"}, {"remarks":"Showings by appointment"}, {"listingAgent":{"name":"Agent"}}):
             self.assertEqual(evaluate(raw)[1]["auction_screen"]["status"], "unverified")
 
+    def test_named_contacts_support_likely_but_not_verified_sale(self):
+        for raw in (
+            {"listingType": "Standard", "listingAgent": {"name": "Alex Fixture"}},
+            {"listingOffice": {"name": "Fixture Realty"}},
+            {"ownerName": "Morgan Fixture"},
+            {"listingOwner": {"name": "Morgan Fixture"}},
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(evaluate(raw)[1]["auction_screen"]["status"], "likely_non_auction")
+        for raw in (
+            {"listingAgent": {"email": "agent@example.test"}},
+            {"listingAgent": {"name": "Unknown"}},
+            {"listingOffice": {"name": "Fixture Auction Company"}},
+            {"listingAgent": {"name": "Alex Fixture"}, "listingType": "Foreclosure"},
+            {"listingAgent": {"name": "Alex Fixture"}, "remarks": "Pre-foreclosure"},
+            {"listingAgent": {"name": "Alex Fixture"}, "remarks": "Foreclosure property available"},
+            {"listingAgent": {"name": "Alex Fixture"}, "remarks": "Price shown is the down payment"},
+            {"listingAgent": {"name": "Alex Fixture"}, "isAuction": True},
+        ):
+            with self.subTest(raw=raw):
+                self.assertIn(evaluate(raw)[1]["auction_screen"]["status"], {"unverified", "auction"})
+        self.assertEqual(evaluate({"listingAgent": {"name": "Alex Fixture"}, "isAuction": False})[1]["auction_screen"]["status"], "non_auction_reported")
+
     def test_structured_and_text_auction_indicators_override_nonauction_claims(self):
         for raw in ({"listingType":"Auction"}, {"priceType":"Minimum Bid"}, {"remarks":"Minimum bid $100,000"},
                     {"remarks":"Opening bid $98,000"}, {"isAuction":True}, {"remarks":"Buyer’s premium 10%"},
