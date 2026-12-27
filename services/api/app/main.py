@@ -27,11 +27,12 @@ from app.routers.research import router as research_router
 from app.routers.share_intake import router as share_intake_router
 from app.routers.strategy_analysis import router as strategy_analysis_router
 from app.routers.seller_evidence import router as seller_evidence_router
+from app.routers.seller_proposal import router as seller_proposal_router
 
 from app.routers.wholesale_scanner_router import cloud_scanner_enabled, router as wholesale_router
 
 ROUTERS = [wholesale_router, property_router, opportunity_router, intake_router, research_router, decision_router, buyers_router, media_router,
-           share_intake_router, repair_costs_router, comparables_router, strategy_analysis_router, seller_evidence_router,
+           share_intake_router, repair_costs_router, comparables_router, strategy_analysis_router, seller_evidence_router, seller_proposal_router,
            offer_analysis_router, financing_router, crm_router, notifications_router, communications_router,
            auth_router]
 
