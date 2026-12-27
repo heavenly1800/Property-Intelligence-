@@ -72,7 +72,7 @@ def initial_underwriting(row, a):
         scenarios=UnderwritingScenarios(**cases),
         terms=UnderwritingTerms(
             bundled_holding=a.holding, bundled_resale_rate=a.resale_rate, buy_rate=a.buy_rate,
-            investor_margin=a.investor_margin, own_cost=a.own_cost, target_fee=a.target_fee,
+            investor_margin=a.investor_margin, own_cost=a.own_cost, buyer_contingency_rate=a.buyer_contingency_rate, target_fee=a.target_fee,
             resale_closing_rate=min(.02, a.resale_rate), commission_rate=max(0, a.resale_rate - .02),
         ),
     )
