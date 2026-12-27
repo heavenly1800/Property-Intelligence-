@@ -102,6 +102,15 @@ class Settings(BaseSettings):
     NOTIFICATION_UNDER_CONTRACT_CRITICAL_WINDOW_DAYS: int = 3
     NOTIFICATION_SCAN_INTERVAL_SECONDS: int = 300
     COMMUNICATIONS_ENABLED: bool = False
+    # Independent, opt-in seller proposal pilot. Do not enable until the sender,
+    # workspace, provider and consent/compliance review are configured.
+    PI_SELLER_OFFER_EMAIL: bool = False
+    SELLER_OFFER_SEND_ENABLED: bool = False
+    SELLER_OFFER_SENDER_ORGANIZATION: str = ""
+    SELLER_OFFER_FROM: str = ""
+    SELLER_OFFER_REPLY_TO: str = ""
+    SELLER_OFFER_RESEND_API_KEY: str = ""
+    SELLER_OFFER_RESEND_WEBHOOK_SECRET: str = ""
     EMAIL_PROVIDER: str = "console"
     SMS_PROVIDER: str = "console"
     ALLOW_CONSOLE_DELIVERY: bool = False
