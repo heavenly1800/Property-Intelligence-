@@ -56,7 +56,7 @@ class SavedOpportunityListTest(unittest.TestCase):
 class WholesaleAcquisitionTest(unittest.TestCase):
     def setUp(self):
         self.subject = listing(
-            city="Toledo", state="OH", zipCode="43601", yearBuilt=1968,
+            city="Toledo", state="OH", zipCode="43601", yearBuilt=1968, isAuction=False,
             listingUrl="https://example.test/listing?authorization=fixture-secret",
             lastSeenDate="2026-12-09T13:00:00Z",
         )
@@ -149,6 +149,24 @@ class WholesaleAcquisitionTest(unittest.TestCase):
         self.assertEqual(absent.exception.status_code, 404)
         save.assert_not_called()
         live.assert_not_called()
+
+    def test_save_rejects_unknown_and_auction_terms_without_provider_calls(self):
+        for auction_flag in (None, True):
+            subject = {**self.subject}
+            if auction_flag is None:
+                subject.pop("isAuction")
+            else:
+                subject["isAuction"] = auction_flag
+            cache = {**self.cache, "listings/sale": {**self.cache["listings/sale"], "payload": [subject]}}
+            with patch.object(WholesaleOpportunityRepository, "find_scanner", return_value=None), \
+                    patch.object(service, "market_cache", return_value=cache), \
+                    patch.object(WholesaleOpportunityRepository, "save") as save, \
+                    patch.object(wholesale_rentcast, "fetch") as live:
+                with self.assertRaises(HTTPException) as rejected:
+                    service.save_opportunity(self.request(), "org-a", "member-a")
+                self.assertEqual(rejected.exception.status_code, 422)
+                save.assert_not_called()
+                live.assert_not_called()
 
     def test_update_preserves_original_snapshot_and_detects_version_conflicts(self):
         row, _ = wholesale_engine.analyze([self.subject], self.cache["properties"]["payload"], self.request().assumptions)
