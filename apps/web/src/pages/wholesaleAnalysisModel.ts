@@ -48,6 +48,7 @@ export type Deal = {
   downside_max_seller_offer?: number | null;
   downside_required_seller_discount_pct?: number | null;
   upside_net: number | null;
+  buyer_profit_range?: { buyer_price: number; low: number; central: number; high: number } | null;
   buyer_purchase_closing_estimate: number | null;
   buyer_resale_cost_estimate: number | null;
   buyer_contingency_estimate?: number | null;
@@ -475,6 +476,16 @@ export function negotiatedProfitEstimate(row: Deal, inputs: ScannerAssumptions) 
   if (floor == null || cautious?.mode !== "listed_assignment" || middle?.mode !== "listed_assignment") return null;
   return negotiationProfitWindow(row.asking_price, middle.max_seller_discount_pct, inputs.target_fee,
     inputs.own_cost, cautious.max_buyer_acquisition_price, middle.max_buyer_acquisition_price);
+}
+
+/** Don't substitute a different buyer price or imply a range from incomplete cached data. */
+export function screeningBuyerProfitRange(row: Deal, modeledBuyerPrice?: number | null) {
+  const range = row.buyer_profit_range;
+  if (!range || ![range.buyer_price, range.low, range.central, range.high].every(Number.isFinite) ||
+      range.buyer_price < 1 || range.low > range.central || range.central > range.high) return null;
+  if (modeledBuyerPrice != null && (!Number.isFinite(modeledBuyerPrice) ||
+      Math.abs(range.buyer_price - modeledBuyerPrice) > .01)) return null;
+  return range;
 }
 
 /** Change only the scenario seller prices. Never rewrite the recorded asking

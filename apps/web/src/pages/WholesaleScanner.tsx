@@ -22,7 +22,7 @@ import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisit
 import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
-  optimizationMoney, optimizationShortfall, optimizationThreshold, negotiatedProfitEstimate,
+  optimizationMoney, optimizationShortfall, optimizationThreshold, negotiatedProfitEstimate, screeningBuyerProfitRange,
   isResearchPropertyType, providerPropertyTypes, safeListingLink, scanAssumptions, selectedComparables, selectedDeal, usd,
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, ProviderPropertyType, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
@@ -33,6 +33,10 @@ import type { FinancialMatch, MarketFilters, MarketSort } from "./wholesaleMarke
 import InvestmentStrategyWorkspace from "./InvestmentStrategyWorkspace";
 import { investmentStrategies } from "./investmentStrategyModel";
 import type { InvestmentStrategy, InvestmentInputs } from "./investmentStrategyModel";
+import { maximumSearchPrice, prepareSearch, rememberSearch, validSearchBounds, validSearchLocation } from "./wholesaleSearchHistory";
+import type { RecentSearch } from "./wholesaleSearchHistory";
+import { cacheDate, completeCache, findCachedMarket, liveCacheAllowed, validCacheInventory } from "./wholesaleCacheInventory";
+import type { CachedMarket } from "./wholesaleCacheInventory";
 import "./WholesaleScanner.css";
 
 const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type" | "repair_catalog_revision">, string> = {
@@ -108,6 +112,7 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
   const thresholds = diagnostic?.thresholds;
   const motivation = sellerMotivation(row);
   const estimate = negotiatedProfitEstimate(row, assumptions);
+  const buyerProfit = screeningBuyerProfitRange(row, estimate?.buyerPrice);
   const facts = [
     row.property_type,
     row.sqft != null ? row.sqft.toLocaleString() + " sq ft" : null,
@@ -128,8 +133,14 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
     <div className="scanner-card-heading">
       <span className="scanner-classification">{match.percent}% search match</span>
       {reviewFlag(row) && <span className="scanner-classification scanner-review">Needs checking</span>}
-      <h3>{row.address}</h3>
-      <p className="scanner-facts">{facts.length ? facts.join(" · ") : "Property details unavailable"}</p>
+      <div className="scanner-listing-top">
+        <ListingPhotoAvailability row={row} compact />
+        <div className="scanner-listing-identity">
+          <h3>{row.address}</h3>
+          <p className="scanner-facts">{facts.length ? facts.join(" · ") : "Property details unavailable"}</p>
+          <div className="scanner-asking-price"><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
+        </div>
+      </div>
       <p className="scanner-muted"><strong>Listed by:</strong> {plainDealLabel(listingRepresentationLabel(row))}</p>
       <p><strong>{plainDealLabel(acquisition.readiness)}</strong> · {plainDealLabel(acquisition.eligibility)}</p>
       {technical && <p className="scanner-muted">{acquisition.financial}</p>}
@@ -138,17 +149,25 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
     <div className="scanner-profit-summary">
       <span>Your estimated profit after expenses</span>
       <strong>{estimate ? usd(estimate.profitEstimate) : listed ? "Not enough information" : usd(match.central)}</strong>
-      {estimate && <>
-        <p>Possible profit: <b>{usd(estimate.profitLow)} – {usd(estimate.profitHigh)}</b></p>
-        <p>Suggested offer: <b>{usd(estimate.sellerRecommended)}</b><br />
-          Offer range: {usd(estimate.sellerLow)} – {usd(estimate.sellerHigh)}</p>
-        <small>Based on the estimated home value and a price that leaves room for the buyer’s target profit. We don’t know what the seller will accept. Actual repairs, costs and resale price can change your profit.</small>
-      </>}
-      {!estimate && <small>{listed ? "Check the listing and deal assumptions for a supported offer range." : "Based on the asking price. No supported negotiated price range is available."}</small>}
+      {estimate && <p className="scanner-possible-profit">Possible profit: <b>{usd(estimate.profitLow)} – {usd(estimate.profitHigh)}</b></p>}
     </div>
+    <div className="scanner-value-row">
+      <div><span>Estimated value after repairs</span><strong>{usd(row.market_value_proxy)}</strong><small>Not verified</small></div>
+      <div><span>Buyer’s estimated profit range</span><strong>{buyerProfit ? usd(buyerProfit.low) + " – " + usd(buyerProfit.high) : "Not available"}</strong>
+        {buyerProfit && <small>At a buyer price of {usd(buyerProfit.buyer_price)}</small>}</div>
+    </div>
+    {buyerProfit && buyerProfit.low < 0 && <p className="wholesale-warning">The buyer could lose money if repairs cost more or the home sells for less.</p>}
+    {estimate && <div className="scanner-value-row scanner-offer-row">
+      <div><span>Suggested offer</span><strong>{usd(estimate.sellerRecommended)}</strong></div>
+      <div><span>Offer range</span><strong>{usd(estimate.sellerLow)} – {usd(estimate.sellerHigh)}</strong></div>
+    </div>}
+    <p className="scanner-muted">{estimate ? "These estimates depend on home value and costs. Confirm the seller’s price, sale terms and property condition." : listed ? "Check the listing and deal assumptions for a supported offer range." : "Based on the asking price. No supported negotiated price range is available."}</p>
     {technical && <details><summary>Profit calculations at your largest allowed discount</summary>
       <p>Lower-value estimate: {usd(match.conservative)} · Middle-value estimate: {usd(match.central)}</p></details>}
-    <ListingPhotoAvailability row={row} />
+    <p className="scanner-muted">{auctionStatus(row) === "likely_non_auction" ? <><strong>Likely regular sale (not confirmed).</strong> A listing contact is named. Check the sale type and full price before making an offer.</> : <>Reported sale type: {row.acquisition_evidence?.auction_screen?.observation ?? "Source reported."}</>}{row.acquisition_evidence?.auction_screen?.checked_on && <> · Reviewed {row.acquisition_evidence.auction_screen.checked_on}</>}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> · <a href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!} target="_blank" rel="noreferrer">Sale terms source</a></>}</p>
+    {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
+    {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Not enough similar sales. Check the possible resale price before making an offer.</p>}
+    <div className="scanner-card-actions">{children}</div>
     <div className="facts-card">
       <strong>{conditionLabel(row)}</strong>
       <p className="scanner-muted">{row.acquisition_evidence?.remarks_available ? "Listing statements only, not AI observations or a physical inspection." : "The listing data supplied no usable descriptive remarks. The feed does not include listing photos."}</p>
@@ -164,7 +183,7 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
         <ul>{row.listing_condition_evidence.claims.map((claim, index) => <li key={index}>{claim.source}: “{claim.observation}”</li>)}</ul>
       </details>}
     </div>
-    <div className="scanner-price-line"><div><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
+    <div className="scanner-price-line">
       <div><span>Similar sold homes</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
         {row.comparable_evidence_score != null && ` · ${row.comparable_evidence_score}/100`}</strong></div>
     </div>
@@ -179,8 +198,6 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
         <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>}
     {row.rehab_scenarios && <p className="scanner-muted">{row.rehab_estimate_evidence ? "Estimated repair costs" : "Repair budget estimate"} · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
     {row.rehab_estimate_evidence && <details><summary>Why this repair estimate?</summary><RepairSourceExplanation evidence={row.rehab_estimate_evidence} technical={technical} /></details>}
-    {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
-    {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Not enough similar sales. Check the possible resale price before making an offer.</p>}
     <details open={technical}>
       <summary>What to check before making an offer</summary>
       <ul>{acquisition.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
@@ -217,8 +234,6 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
         {comp.valuation_weight != null && <> · {percent(comp.valuation_weight * 100)} weight</>}
       </p>)}
     </details>
-    <p className="scanner-muted">{auctionStatus(row) === "likely_non_auction" ? <><strong>Likely regular sale (not confirmed).</strong> A listing contact is named. Check the sale type and full price before making an offer.</> : <>Reported sale type: {row.acquisition_evidence?.auction_screen?.observation ?? "Source reported."}</>}{row.acquisition_evidence?.auction_screen?.checked_on && <> · Reviewed {row.acquisition_evidence.auction_screen.checked_on}</>}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> · <a href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!} target="_blank" rel="noreferrer">Sale terms source</a></>}</p>
-    <div className="scanner-card-actions">{children}</div>
   </article>;
 }
 
@@ -227,12 +242,20 @@ export default function WholesaleScanner() {
   const [market, setMarket] = useWholesaleMarket();
   const { city, state, inputs, result, lastAssumptions, workspaces, budget, filters, resultsScroll,
     acquisitionView, exclusions, minimumPrice, technicalView } = market;
-  const validPriceBounds = Number.isFinite(minimumPrice) && Number.isFinite(inputs.max_price) &&
-    minimumPrice >= 0 && inputs.max_price > 0 && minimumPrice <= inputs.max_price;
+  const validPriceBounds = validSearchBounds(minimumPrice, inputs.max_price);
+  const validLocation = validSearchLocation(city, state);
+  const maxForResults = validPriceBounds ? inputs.max_price : lastAssumptions.max_price;
+  const [formRevision, setFormRevision] = useState(0);
+  function resetSearch(search?: RecentSearch) {
+    setMarket(current => prepareSearch(current, search));
+    setAllowLive(false);
+    setError("");
+    setFormRevision(i => i + 1);
+  }
   function primaryInput(key: "max_price" | typeof primaryFinancialInputs[number]) {
     return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
       <FormattedNumberInput required={key === "max_price"} disabled={busy} min={key === "max_price" ? 1 : 0} max={100000000}
-        emptyWhenZero={key === "target_fee"} placeholder={key === "target_fee" ? "No minimum target" : undefined} value={inputs[key] ?? 0} onValueChange={value =>
+        emptyWhenZero={key === "target_fee" || key === "max_price"} placeholder={key === "target_fee" ? "No minimum target" : key === "max_price" ? "Enter your maximum" : undefined} value={inputs[key] ?? 0} onValueChange={value =>
           setMarket(current => ({ ...current, page: 0, inputs: { ...current.inputs, [key]: value ?? 0 } }))
         } />
     </label>;
@@ -249,12 +272,24 @@ export default function WholesaleScanner() {
   const [error, setError] = useState("");
   const [budgetError, setBudgetError] = useState("");
   const [allowLive, setAllowLive] = useState(false);
+  const [cacheInventory, setCacheInventory] = useState<CachedMarket[] | null>(null);
+  const [cacheError, setCacheError] = useState(false);
+  const [cacheRefresh, setCacheRefresh] = useState(0);
+  const cachedMarket = findCachedMarket(cacheInventory, city, state, inputs.property_type ?? "Single Family");
+  const partialCache = cachedMarket !== null && !completeCache(cachedMarket);
+  const cacheAllowsLive = liveCacheAllowed(cacheInventory, cachedMarket, validLocation);
+  function refreshCacheInventory() {
+    setCacheInventory(null);
+    setCacheError(false);
+    setAllowLive(false);
+    setCacheRefresh(value => value + 1);
+  }
   const route = useMatch(analysisPattern);
   const savedRoute = useMatch(savedAnalysisPattern);
   const showingAnalysis = Boolean(route || savedRoute);
   const personalRemaining = budget?.live_searches_remaining;
   const searchAllowed = budget?.scan_allowed !== false;
-  const allowedLive = budget !== null && budget.live_enabled && budget.remaining > 0 && personalRemaining !== 0;
+  const allowedLive = budget !== null && budget.live_enabled && budget.remaining > 0 && personalRemaining !== 0 && cacheAllowsLive;
   const liveMode = allowedLive && allowLive;
   const editable = canManageAcquisition(role);
 
@@ -274,12 +309,24 @@ export default function WholesaleScanner() {
     return () => { active = false; };
   }, [budget, showingAnalysis, setMarket]);
 
+  useEffect(() => {
+    if (showingAnalysis) return;
+    let active = true;
+    void api.get<unknown>("/wholesale-scanner/cached-markets").then(value => {
+      if (!active) return;
+      if (!validCacheInventory(value)) { setCacheInventory(null); setCacheError(true); return; }
+      setCacheInventory(value.markets);
+      setCacheError(false);
+    }, () => { if (active) { setCacheInventory(null); setCacheError(true); } });
+    return () => { active = false; };
+  }, [cacheRefresh, organizationId, showingAnalysis]);
+
   function filter<K extends keyof MarketFilters>(key: K, value: MarketFilters[K]) {
     setMarket(current => ({ ...current, page: 0, filters: { ...current.filters, [key]: value } }));
   }
 
   async function scan() {
-    if (busy || !validPriceBounds || !searchAllowed) return;
+    if (busy || !validLocation || !validPriceBounds || !searchAllowed || partialCache) return;
     if (liveMode && !window.confirm("Authorize up to 2 RentCast requests for " + city.trim() + ", " +
       state.toUpperCase() + " (" + (inputs.property_type ?? "Single Family") + ")? Cached data will be reused when available." +
       (personalRemaining === 1 ? " This uses your one authorized live search, even if the search fails or uses cached data." : ""))) return;
@@ -290,22 +337,24 @@ export default function WholesaleScanner() {
     setError("");
     try {
       const response = await api.post<ScanResult>("/wholesale-scanner/scan", {
-        city: city.trim(), state: state.toUpperCase(), allow_live: liveMode, ...assumptions,
+        city: cachedMarket?.city ?? city.trim(), state: state.trim().toUpperCase(), allow_live: liveMode, ...assumptions,
       });
       setInvestmentInputs({});
       setSaleReviewPage(0);
       setOtherSalePageIndex(0);
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
+        recentSearches: rememberSearch(current.recentSearches, { city: response.city ?? city, state, minimum: minimumPrice,
+          maximum: inputs.max_price, propertyType: inputs.property_type ?? "Single Family", target: inputs.target_fee }),
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
         filters: { ...newWholesaleScanFilters }, acquisitionView: "all",
       }));
     } catch (failure) {
-      setError(failure instanceof ApiError && failure.status === 409 && !liveMode
+      setError(failure instanceof ApiError && failure.status === 409 && !liveMode && !cachedMarket
         ? "This market has no complete cached snapshot. Search a city that has existing cached data."
         : failure instanceof Error ? failure.message : "Market search failed.");
     } finally {
-      if (liveMode) await checkBudget();
+      if (liveMode) { refreshCacheInventory(); await checkBudget(); }
       setBusy(false);
     }
   }
@@ -355,7 +404,7 @@ export default function WholesaleScanner() {
   }
 
   const matchScreen = screenFinancialMatches(result?.rows ?? [], minimumPrice,
-    Math.min(inputs.max_price, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
+    Math.min(maxForResults, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
   const matchingRows = matchScreen.rows;
   const marketListings = researchResult ? (result?.research_rows ?? []) : (result?.rows ?? []);
   const auctionExcluded = marketListings.filter(row => auctionStatus(row) === "auction");
@@ -363,12 +412,12 @@ export default function WholesaleScanner() {
   const likelySales = marketListings.filter(row => auctionStatus(row) === "likely_non_auction");
   const verifiedResearch = (result?.research_rows ?? []).filter(isScreenableSale);
   const saleReviewQueue = prioritizeSaleVerification(result?.rows ?? [], minimumPrice,
-    Math.min(inputs.max_price, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
+    Math.min(maxForResults, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
   const reviewedSalePage = resultPage(saleReviewQueue.priority, saleReviewPage, 12);
   const otherPendingSaleTerms = researchResult ? pendingSaleTerms : saleReviewQueue.remaining;
   const otherSalePage = resultPage(otherPendingSaleTerms, otherSalePageIndex, 12);
-  const scoped = acquisitionResults(matchingRows, minimumPrice, inputs.max_price, exclusions, acquisitionView);
-  const counts = acquisitionCounts(matchingRows, minimumPrice, inputs.max_price, exclusions);
+  const scoped = acquisitionResults(matchingRows, minimumPrice, maxForResults, exclusions, acquisitionView);
+  const counts = acquisitionCounts(matchingRows, minimumPrice, maxForResults, exclusions);
   const reviewedCondition = (row: Deal) => row.property_id ? workspaces[row.property_id]?.reviewedCondition : undefined;
   const visible = rankByMatch(selectOpportunities(scoped, filters, exclusions, reviewedCondition), matchScreen.matches);
   const page = resultPage(visible, market.page);
@@ -394,32 +443,77 @@ export default function WholesaleScanner() {
       <section className="command-card" aria-labelledby="market-search-title">
         <p className="scanner-kicker">Step 2 / Search for properties</p>
         <h2 id="market-search-title">Where do you want to search?</h2>
-        <form onSubmit={event => { event.preventDefault(); void scan(); }}>
-          <div className="scanner-search-fields">
-            <label className="wholesale-field"><span>City</span><input required maxLength={100} disabled={busy} value={city}
-              onChange={event => { const value = event.target.value; setMarket(current => ({ ...current, city: value })); }} /></label>
-            <label className="wholesale-field"><span>State</span><input required disabled={busy} pattern="[A-Za-z]{2}" maxLength={2} value={state}
-              onChange={event => { const value = event.target.value.toUpperCase(); setMarket(current => ({ ...current, state: value })); }} /></label>
+        <div className="scanner-card-actions">
+          <button type="button" className="wholesale-button" disabled={busy} onClick={() => resetSearch()}>New search</button>
+        </div>
+        {market.recentSearches.length > 0 && <details className="wholesale-details">
+          <summary>Recent searches ({market.recentSearches.length})</summary>
+          <p className="scanner-muted">Choose a previous search to fill its location, property type, price range and profit goal. No search starts automatically. History is saved on this browser for your account and workspace.</p>
+          <div className="scanner-card-actions">{market.recentSearches.map((search, index) =>
+            <button type="button" className="wholesale-button" key={index} disabled={busy} onClick={() => resetSearch(search)}>
+              {search.city}, {search.state} · {search.minimum > 0 ? usd(search.minimum) + "–" : "Up to "}{usd(search.maximum)} · {search.propertyType}{search.target !== undefined && <> · Goal {search.target > 0 ? usd(search.target) : "Any positive profit"}</>}
+            </button>)}</div>
+          <button type="button" className="wholesale-button" disabled={busy} onClick={() => setMarket(current => ({...current, recentSearches: []}))}>Clear recent searches</button>
+        </details>}
+        {cacheInventory === null ? <div className="scanner-card-actions"><p className="scanner-muted" role="status">{cacheError ? "Could not verify cached markets. Live search is disabled until the cache can be checked." : "Checking cached markets. Live search is off until the check finishes."}</p>
+          {cacheError && <button type="button" className="wholesale-button" disabled={busy} onClick={refreshCacheInventory}>Retry cache check</button>}</div> :
+          <label className="wholesale-field"><span>Cached markets and property types</span>
+            <select value="" disabled={busy || cacheInventory.length === 0} onChange={event => {
+              const choice = cacheInventory[Number(event.target.value)];
+              if (!choice || event.target.value === "") return;
+              setMarket(current => ({...current, city: choice.city, state: choice.state,
+                inputs: {...current.inputs, property_type: choice.property_type}, page: 0, resultsScroll: null}));
+              setAllowLive(false); setError(""); setFormRevision(i => i + 1);
+            }}>
+              <option value="">{cacheInventory.length ? "Choose a cached market" : "No cached markets found"}</option>
+              {cacheInventory.map((row,index) => <option value={index} key={JSON.stringify([row.city,row.state,row.property_type])}>
+                {row.city}, {row.state} · {row.property_type} · {completeCache(row) ? "Cached" : "Partial cache"}
+              </option>)}
+            </select>
+            <small>Availability reflects stored listing and sale-record pages, which may be empty or out of date. No credits are used to check.</small>
+          </label>}
+        <form key={formRevision} onSubmit={event => { event.preventDefault(); void scan(); }}>
+          <div className="scanner-search-fields scanner-compact-search">
+            <div className="scanner-location-pair">
+            <label className="wholesale-field"><span>City</span><input required maxLength={100} disabled={busy} placeholder="Enter city" value={city}
+              onChange={event => { const value = event.target.value; setAllowLive(false); setMarket(current => ({ ...current, city: value })); }} /></label>
+            <label className="wholesale-field"><span>State</span><input required disabled={busy} pattern="[A-Za-z]{2}" maxLength={2} placeholder="e.g. CA" value={state}
+              onChange={event => { const value = event.target.value.toUpperCase(); setAllowLive(false); setMarket(current => ({ ...current, state: value })); }} /></label>
+            </div>
+            {primaryInput("max_price")}
+            {!researchMode && primaryFinancialInputs.map(primaryInput)}
             <label className="wholesale-field"><span>Property type</span>
               <select disabled={busy} value={inputs.property_type ?? "Single Family"} onChange={event => {
                 const property_type = event.target.value as ProviderPropertyType;
+                setAllowLive(false);
                 setMarket(current => ({ ...current, inputs: { ...current.inputs, property_type }, page: 0 }));
               }}>
                 {providerPropertyTypes.map(type => <option key={type} value={type}>{type === "Multi-Family" ? "Multi-Family (2–4 units)" : type === "Apartment" ? "Apartment (5+ units) · research only" : type === "Land" ? "Vacant land · research only" : type}</option>)}
               </select>
             </label>
-            {primaryInput("max_price")}
-            <div className="scanner-primary-assumptions">
               <label className="wholesale-field"><span>Minimum asking price ($)</span>
-                <FormattedNumberInput min={0} max={Math.max(0, inputs.max_price)} value={minimumPrice} emptyWhenZero
+                <FormattedNumberInput disabled={busy} min={0} max={maximumSearchPrice} value={minimumPrice} emptyWhenZero
                   placeholder="No minimum" onValueChange={value =>
                     setMarket(current => ({ ...current, page: 0, minimumPrice: value ?? 0 }))
                   } />
               </label>
-              {!researchMode && primaryFinancialInputs.map(primaryInput)}
-            </div>
           </div>
-          {!validPriceBounds && <p role="alert" className="scanner-error">Enter a maximum price above $0 and at least as high as the minimum price.</p>}
+          {validLocation && cacheInventory !== null && <p role="status" className="scanner-muted">
+            {cachedMarket ? <>
+              <strong>{partialCache ? "Partial cache — live search blocked." : "Already cached — no live search needed."}</strong>{" "}
+              Listings: {cachedMarket.listing_cached ? "stored " + cacheDate(cachedMarket.listing_fetched) : "missing"}.
+              Sale records: {cachedMarket.sales_cached ? " stored " + cacheDate(cachedMarket.sales_fetched) : " missing"}.
+              {partialCache ? " Both pages are needed to evaluate this market; choose a complete cached market instead." : " Search the stored listings without using credits."}
+            </> : <>No stored listing or sale-record page for this exact city, state and property type. A live search is possible only if allowed and explicitly confirmed.</>}
+          </p>}
+          {!validPriceBounds && inputs.max_price !== 0 && <p role="alert" className="scanner-error">Enter a maximum price from $1 to $100,000,000 and at least as high as the minimum price.</p>}
+          <div className="scanner-search-controls">
+            <button type="submit" className="scanner-primary" disabled={busy || !validLocation || !validPriceBounds || !searchAllowed || partialCache}>
+              {busy ? "Searching…" : liveMode ? "Search for new listings" : "Search saved listings (no credits)"}
+            </button>
+            <label className="scanner-live"><input type="checkbox" checked={liveMode} disabled={busy || !allowedLive}
+              onChange={event => setAllowLive(event.target.checked)} /> Allow a live search (may use credits)</label>
+          </div>
           <p className="scanner-muted">Search one property type at a time. For office, retail, industrial or mixed-use buildings, use Add a property with information you are allowed to use.</p>
           {researchMode && <p className="scanner-muted">Research-only discovery: pricing, source and parcel or building facts; no residential repair, inferred resale value, net income or financial rankings. Verify zoning, access, utilities or rental income and operating expenses independently.</p>}
           {!researchMode && <>
@@ -461,19 +555,12 @@ export default function WholesaleScanner() {
             })}</div>
           </details>
           </>}
-          <div className="scanner-search-controls">
-            <button type="submit" className="scanner-primary" disabled={busy || !validPriceBounds || !searchAllowed}>
-              {busy ? "Searching…" : liveMode ? "Search for new listings" : "Search saved listings (no credits)"}
-            </button>
-            <label className="scanner-live"><input type="checkbox" checked={liveMode} disabled={busy || !allowedLive}
-              onChange={event => setAllowLive(event.target.checked)} /> Allow a live search (may use credits)</label>
-          </div>
           {personalRemaining != null && <p className="scanner-muted" role="status">{personalRemaining === 1
             ? "Your allowance: one live market search (up to two provider requests)."
             : "Your live search allowance is exhausted or not enabled. Cached searches remain available if permitted."}</p>}
           {!searchAllowed && <p className="scanner-muted">Market searches have not been enabled for your account.</p>}
           <p className="scanner-muted">{liveMode ? "Confirm before searching. Up to two listing-data requests may be used." :
-            !allowedLive ? "New searches are unavailable until your search allowance is confirmed. You can still search saved listings." : "Saved listings use no credits. A live search fetches missing listings or sales data."}</p>
+            cachedMarket ? "Live search stays off for markets with any stored page." : !cacheAllowsLive ? "Live search is off until the cache check confirms this is an uncached market." : !allowedLive ? "New searches are unavailable until your search allowance is confirmed. You can still search saved listings." : "Saved listings use no credits. A live search fetches missing listings or sales data."}</p>
         </form>
         {error && <p className="scanner-error" role="alert">{error}</p>}
         <p className="scanner-muted" role="status">{busy ? "Searching market…" : error ? "Search unsuccessful." : result ? (researchResult ? `${result.research_rows?.length ?? 0} research listings found.` : `${result.screened} properties screened.`) : ""}</p>
@@ -494,7 +581,7 @@ export default function WholesaleScanner() {
     </div>
 
     {result && (result.city?.trim().toLowerCase() !== city.trim().toLowerCase() || result.state?.toUpperCase() !== state.toUpperCase()) &&
-      <p className="command-card" role="status">Prepared market: {city}, {state.toUpperCase()}. The results below still belong to {result.city}, {result.state}; run a new market search when ready.</p>}
+      <p className="command-card" role="status">{validLocation ? <>Prepared market: {city}, {state.toUpperCase()}.</> : <>New search is blank.</>} The results below still belong to {result.city}, {result.state}; run a new market search when ready.</p>}
     {result ? <>
       <MarketSummary result={result} budget={budget} technical={technicalView} />
       <section className="command-card" aria-label="Auction eligibility">
@@ -526,7 +613,7 @@ export default function WholesaleScanner() {
       {researchResult ? <section className="scanner-results" aria-labelledby="research-results">
         <div className="scanner-section-heading"><h2 id="research-results">Listings to research (not scored)</h2></div>
         <p>These listings have not been evaluated for profitability. The available data does not establish land development potential or apartment income and operating expenses. No house-repair or resale assumptions are applied.</p>
-        <div className="scanner-cards">{verifiedResearch.filter(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price).map(row => {
+        <div className="scanner-cards">{verifiedResearch.filter(row => row.asking_price >= minimumPrice && row.asking_price <= maxForResults).map(row => {
           return <article className="command-card" key={row.property_id}>
             <p className="scanner-kicker">{row.property_type} · Research only</p><h3>{row.address}</h3>
             <p>Asking {usd(row.asking_price)} · {row.days_on_market ?? "Unknown"} days on market</p>
@@ -535,10 +622,10 @@ export default function WholesaleScanner() {
             <ListingPhotoAvailability row={row} />
           </article>;
         })}</div>
-        {!verifiedResearch.some(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price) && <EmptyState message="No research listings fit these price bounds in the cached snapshot." />}
+        {!verifiedResearch.some(row => row.asking_price >= minimumPrice && row.asking_price <= maxForResults) && <EmptyState message="No research listings fit these price bounds in the cached snapshot." />}
       </section> : strategyView !== "wholesale" ? <InvestmentStrategyWorkspace
         key={JSON.stringify([strategyView, result.city, result.state, result.screened_at])} rows={result.rows.filter(isScreenableSale)} mode={strategyView}
-        assumptions={lastAssumptions} minimum={minimumPrice} maximum={inputs.max_price} technical={technicalView}
+        assumptions={lastAssumptions} minimum={minimumPrice} maximum={maxForResults} technical={technicalView}
         inputs={investmentInputs[strategyView] ?? {}}
         onApply={(key, values) => setInvestmentInputs(current => ({ ...current, [strategyView]: { ...current[strategyView], [key]: values } }))} />
         : <section className="scanner-results" aria-labelledby="scanner-results">

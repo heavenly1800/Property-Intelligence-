@@ -94,3 +94,11 @@
 .scanner-profit-summary > span, .scanner-profit-summary > small { display:block; color:var(--scanner-muted); font-size:.86rem; }
 .scanner-profit-summary > strong { display:block; color:var(--scanner-ink); font-size:clamp(1.55rem, 5vw, 2rem); line-height:1.15; margin-block:4px 8px; }
 .scanner-profit-summary p { margin-block:8px; }
+
+.scanner-asking-price { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-block:6px; flex-wrap:wrap; }
+.scanner-asking-price span,.scanner-value-row span,.scanner-value-row small { color:var(--scanner-muted); font-size:.82rem; }
+.scanner-asking-price strong { color:var(--scanner-ink); font-size:1.3rem; font-variant-numeric:tabular-nums; }
+.scanner-value-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; border-block:1px solid var(--scanner-border); padding-block:12px; }
+.scanner-value-row > div { min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+.scanner-value-row strong { color:var(--scanner-ink); font-size:1.08rem; font-variant-numeric:tabular-nums; }
+@media(max-width:420px) { .scanner-value-row { grid-template-columns:1fr; } }
