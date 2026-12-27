@@ -1,4 +1,6 @@
+import { useAuth } from "../../context/AuthContext";
 import { NavLink } from "react-router-dom";
+import { canManageBuyers } from "../../pages/buyerDirectoryModel";
 import { savedOpportunitiesPath } from "../../pages/savedOpportunitiesModel";
 
 const navigation = [
@@ -7,6 +9,7 @@ const navigation = [
     { to: "/wholesale-scanner", label: "Market scanner", icon: "M4 19l5-6 4 3 7-10 M15 6h5v5" },
     { to: savedOpportunitiesPath, label: "Saved opportunities", icon: "M6 3h12v18l-6-4-6 4z" },
     { to: "/properties", label: "Acquisition pipeline", icon: "M3 11l9-8 9 8 M5 10v11h14V10 M10 21v-6h4v6" },
+    { to: "/buyers", label: "Buyer directory", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 M17 4a4 4 0 0 1 0 8 M22 21v-2a4 4 0 0 0-3-4" },
   ] },
   { heading: "Tools", items: [
     { to: "/intake", label: "Property intake", icon: "M4 5h16v14H4z M12 8v8 M8 12h8" },
@@ -17,6 +20,7 @@ const navigation = [
 ];
 
 export default function Sidebar() {
+  const { role } = useAuth();
   return <aside className="pi-sidebar">
     <NavLink className="pi-brand" to="/">
       <span className="pi-brand-icon" aria-hidden="true">
@@ -27,7 +31,7 @@ export default function Sidebar() {
     <nav aria-label="Workspace navigation">
       {navigation.map(group => <div className="pi-nav-group" key={group.heading}>
         <p>{group.heading}</p>
-        {group.items.map(item => <NavLink key={item.to} to={item.to} end={item.to === "/"} className={({isActive})=> "pi-nav-link" + (isActive ? " active" : "")}>
+        {group.items.filter(item => item.to !== "/buyers" || canManageBuyers(role)).map(item => <NavLink key={item.to} to={item.to} end={item.to === "/"} className={({isActive})=> "pi-nav-link" + (isActive ? " active" : "")}>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={item.icon}/></svg>
           <span>{item.label}</span>
         </NavLink>)}
