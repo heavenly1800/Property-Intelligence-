@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { ExaSourceResearch, useExaBudget } from "./ExaSourceResearch";
+import { ExaPriorityResearch, useExaBudget } from "./ExaSourceResearch";
 import { conditionFilters, conditionLabel, listingRepresentationLabel, type ConditionFilter, type ReviewedCondition } from "./wholesaleConditionModel";
 import type { ReactNode } from "react";
 import { Link, useMatch } from "react-router-dom";
@@ -26,7 +26,7 @@ import {
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, ProviderPropertyType, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
 import {
-  categories, defaultFilters, evidenceQuality, marketSorts, minimumMatchPercent, prioritizeSaleVerification, rankByMatch, resultPage, resultState, reviewFlag, screenFinancialMatches, selectOpportunities, sellerMotivation, summarizeListedStrategy, summarizeMarket,
+  categories, defaultFilters, evidenceQuality, marketSorts, minimumMatchPercent, prioritizeSaleVerification, rankByMatch, resultPage, resultState, reviewFlag, screenFinancialMatches, selectOpportunities, sellerMotivation, summarizeListedStrategy, summarizeMarket, summarizeSaleCoverage,
 } from "./wholesaleMarketModel";
 import type { FinancialMatch, MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import InvestmentStrategyWorkspace from "./InvestmentStrategyWorkspace";
@@ -51,16 +51,20 @@ function freshnessDate(value: string | null | undefined) {
 function MarketSummary({ result, budget, technical }: { result: ScanResult; budget: Budget | null; technical: boolean }) {
   const summary = summarizeMarket(result);
   const research = isResearchPropertyType(result.property_type ?? result.underwriting_inputs?.property_type);
+  const coverage = summarizeSaleCoverage(result);
   const metrics = research ? [
-    ["Listings retrieved", summary.retrieved], ["Research listings", result.research_rows?.length ?? 0],
-    ["Requests remaining", budget?.remaining ?? summary.remaining],
+    ["Listings retrieved", summary.retrieved], ["Research listings reviewed", coverage.analyzed],
+    ["Non-auction terms reported", coverage.nonAuctionReported], ["Awaiting sale-term evidence", coverage.unverified],
+    ["RentCast requests remaining", budget?.remaining ?? summary.remaining],
   ] as const : [
-    ["Listings retrieved", summary.retrieved], ["Properties screened", summary.screened],
-    ["With a valuation proxy", summary.sufficient], ["Requests remaining", budget?.remaining ?? summary.remaining],
+    ["Listings retrieved", summary.retrieved], ["Properties financially screened", coverage.analyzed],
+    ["Provisional valuation estimates", coverage.valuationProxy], ["Non-auction terms reported", coverage.nonAuctionReported],
+    ["Awaiting sale-term evidence", coverage.unverified], ["RentCast requests remaining", budget?.remaining ?? summary.remaining],
   ] as const;
+  const confirmedRows = result.rows.filter(row => auctionStatus(row) === "non_auction_reported");
   const isListed = result.underwriting_inputs?.strategy?.mode === "listed_assignment" ||
     result.rows.some(row => row.strategy_analysis?.central?.mode === "listed_assignment");
-  const listed = isListed && !research ? summarizeListedStrategy(result.rows) : null;
+  const listed = isListed && !research ? summarizeListedStrategy(confirmedRows) : null;
   return <section className="command-card scanner-summary" aria-labelledby="scanner-summary">
     <div className="scanner-section-heading">
       <h2 id="scanner-summary">{[result.city, result.state].filter(Boolean).join(", ") || "Market"} · {result.property_type ?? result.underwriting_inputs?.property_type ?? "Single Family"} summary</h2>
@@ -71,7 +75,7 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
     </div>)}</dl>
     {listed && <details open={technical}>
       <summary>Listed-assignment negotiation screen</summary>
-      <p>{listed.both} of {listed.total} within preference in both bands. Each band counts every screened listing once. The same listing can appear in both bands, including while verification is pending.</p>
+      <p>{listed.both} of {listed.total} within preference in both bands. Only listings with reported non-auction sale terms are counted here; the priority research queue below includes selected unverified candidates.</p>
       <div className="wholesale-table"><table>
         <thead><tr><th scope="col">Financial outcome</th><th scope="col">Conservative</th><th scope="col">Central</th></tr></thead>
         <tbody>{strategyStatuses.map(status => <tr key={status}>
@@ -82,9 +86,9 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
     </details>}
     {!research && <details open={technical && !isListed}>
       <summary>Downside / at-ask screen</summary>
-      <p className="scanner-muted">{result.rows.length} screened. Each property has one downside / at-ask category.</p>
+      <p className="scanner-muted">{confirmedRows.length} screened listings have reported non-auction terms. Each has one downside / at-ask category.</p>
       <dl className="scanner-metrics">{categories.map(category => <div key={category}>
-        <dt>{category}</dt><dd>{result.rows.filter(row => row.category === category).length}</dd>
+        <dt>{category}</dt><dd>{confirmedRows.filter(row => row.category === category).length}</dd>
       </div>)}</dl>
     </details>}
     <div className="scanner-cache-freshness">
@@ -476,7 +480,7 @@ export default function WholesaleScanner() {
     {result && (result.city?.trim().toLowerCase() !== city.trim().toLowerCase() || result.state?.toUpperCase() !== state.toUpperCase()) &&
       <p className="command-card" role="status">Prepared market: {city}, {state.toUpperCase()}. The results below still belong to {result.city}, {result.state}; run a new market search when ready.</p>}
     {result ? <>
-      <MarketSummary result={{...result, rows: result.rows.filter(row => auctionStatus(row) === "non_auction_reported"), research_rows: verifiedResearch, screened: result.rows.filter(row => auctionStatus(row) === "non_auction_reported").length}} budget={budget} technical={technicalView} />
+      <MarketSummary result={result} budget={budget} technical={technicalView} />
       <section className="command-card" aria-label="Auction eligibility">
         <strong>Auction eligibility check</strong>
         <p>{auctionExcluded.length} auction or suspected bid listings excluded · {pendingSaleTerms.length} held for missing non-auction evidence.</p>
@@ -487,19 +491,14 @@ export default function WholesaleScanner() {
           {saleReviewQueue.priority.length > 0 && role === "owner" && <p className="scanner-muted" role="status">
             {exa.error || (exa.budget?.enabled ? `Independent source searches: ${exa.budget.remaining ?? 0} of ${exa.budget.cap} remaining this UTC month. Uses a separate allowance; no RentCast credits.` : exa.budget ? "Independent source research is not connected or enabled yet." : "Checking independent source allowance…")}
           </p>}
-          {saleReviewQueue.priority.length > 0 && <details open={matchingRows.length === 0}><summary>Priority sale-term checks ({saleReviewQueue.priority.length})</summary>
-            <p className="scanner-muted">Research queue only. These are not eligible deals, verified prices, or offers. The hypothetical figures may be wrong if the amount is an auction bid, a stale price, or otherwise incomplete. Check the source before relying on them; confirmed auctions are excluded from this queue.</p>
-            <ol start={reviewedSalePage.page * 12 + 1}>{reviewedSalePage.items.map(({row, screening}) => {
-              const link = safeListingLink(row.acquisition_evidence?.auction_screen?.source) ?? safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url);
-              return <li key={row.property_id ?? row.address}><strong>{row.address}</strong><br/>
-                <small>Sale method unverified · Cached advertised amount {usd(row.asking_price)} (not verified asking price)</small><br/>
-                <small>Hypothetical conservative net {usd(screening.conservative)} · {screening.percent}% of target only if ordinary sale terms and assumptions are confirmed.</small>
-                {link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}
-                {role === "owner" && exa.budget?.enabled && <ExaSourceResearch key={JSON.stringify([organizationId, result.city, result.state, result.screened_at, row.property_id])} row={row} market={result} budget={exa.budget} onBudget={exa.setBudget} />}
-              </li>;
-            })}</ol>
+          {saleReviewQueue.priority.length > 0 && <section aria-label="Priority sale-term checks">
+            <h3>Priority sale-term checks ({saleReviewQueue.priority.length})</h3>
+            <p className="scanner-muted">These are financially plausible research leads, not eligible deals. The cached amounts and hypothetical income may be wrong if the amount is an auction bid or a stale price. Known auction evidence is excluded.</p>
+            <ExaPriorityResearch key={JSON.stringify([organizationId, result.city, result.state, result.screened_at])}
+              candidates={reviewedSalePage.items} offset={reviewedSalePage.page * 12} market={result}
+              exaBudget={role === "owner" ? exa.budget : null} onBudget={exa.setBudget} />
             {reviewedSalePage.count > 1 && <nav className="scanner-pages"><button type="button" disabled={reviewedSalePage.page === 0} onClick={() => setSaleReviewPage(reviewedSalePage.page - 1)}>Previous</button><span>Page {reviewedSalePage.page + 1} of {reviewedSalePage.count}</span><button type="button" disabled={reviewedSalePage.page + 1 === reviewedSalePage.count} onClick={() => setSaleReviewPage(reviewedSalePage.page + 1)}>Next</button></nav>}
-          </details>}
+          </section>}
         </>}
         {otherPendingSaleTerms.length > 0 && <details><summary>{researchResult ? "Sale terms awaiting verification" : "Other sale terms awaiting verification"} ({otherPendingSaleTerms.length})</summary>
           <p>These listings are not eligible deals. {researchResult ? "They have not been financially evaluated." : "They also do not currently pass the conditional financial screen, so start with priority checks instead."} Missing sale terms cannot be cleared by changing financial or eligibility filters.</p>
