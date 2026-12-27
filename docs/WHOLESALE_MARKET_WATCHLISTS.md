@@ -34,44 +34,9 @@ reopening the scanner but does not alter source-page comparisons. A seven-day
 staleness caution describes both cache age and source last-seen dates, not
 actual availability. The previously approved live-search controls are unchanged.
 
-## Intentional paid refresh — proposed later, not implemented
+## Intentional paid refresh — separately gated feature
 
-The current provider cache and request-claim table are keyed by exact query,
-and the existing SQL reservation RPC refuses an already-cached or already-
-claimed query. A refresh cannot safely reuse that RPC by deleting claims or
-rewriting cache rows. Until a separately approved, reviewed migration and
-provider-credit confirmation, watchlists only compare whatever already exists.
-Repeated checks of an unchanged cached page cannot discover new market activity.
-
-A later refresh needs immutable, timestamped per-market snapshots with explicit
-query versions; preserve all past cache rows and keep the existing scanner and
-save-opportunity references stable. A read-only preflight should report exact
-city/state/property type, current listing/sale-record age, maximum credits
-(one for listing-only refresh; up to two if comparable data is also requested),
-global remaining cap and personal remaining live-search allowance. Never
-refresh implicitly through checking a watchlist, navigation, autofill, a
-background schedule, or an unknown cache status. Do not offer it to an
-ineligible account, or treat a cache read as a refresh.
-
-The paid endpoint would need authenticated scope/permission checks, an explicit
-user-confirmed request bound to the exact market/type, known snapshot version
-and cost, and an idempotency key. In one database transaction, validate the
-feature flag, global remaining allowance, personal allowance, exact expected
-snapshot version, and concurrency lock per exact query; reserve the requested
-credits and consume any restricted personal allowance atomically. Existing
-budget policy and the partner's one-use allowance still apply; no bypass,
-reassignment, or implicit renewal. An in-flight or already-completed duplicate
-must reuse the same result or safely refuse before credits are claimed. Never
-send external provider requests until reservation is confirmed. Store each
-successful response with immutable provenance and only promote the new
-checkpoint once its payload is validated. If a request fails, retain the
-reserved credits per existing policy; show the failure and do not retry
-automatically. If only one page succeeds, label the partial result and do not
-pretend comparables or fresh deal estimates are complete.
-
-Release only after staging database migration approval and tests for concurrent
-requests, duplicate idempotency keys, stale preflight, authorization changes,
-personal allowance exhaustion, global cap exhaustion, partial provider
-failures, rejected malformed snapshots, and zero network traffic when checking
-a watchlist or declining confirmation. Actual refresh cost and provider terms
-must be verified and explicitly approved before enabling any paid request.
+The separate owner-initiated refresh feature remains disabled until migration
+029 and configuration are independently approved and applied. See
+[WHOLESALE_LISTING_REFRESH.md](WHOLESALE_LISTING_REFRESH.md). Checking a
+watchlist never invokes a paid path.

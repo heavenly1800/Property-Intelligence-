@@ -568,7 +568,7 @@ export default function WholesaleScanner() {
             cachedMarket ? "Live search stays off for markets with any stored page." : !cacheAllowsLive ? "Live search is off until the cache check confirms this is an uncached market." : !allowedLive ? "New searches are unavailable until your search allowance is confirmed. You can still search saved listings." : "Saved listings use no credits. A live search fetches missing listings or sales data."}</p>
         </form>
         {searchAllowed && <MarketWatchlists current={{city,state,minimum:minimumPrice,maximum:inputs.max_price,
-          propertyType:inputs.property_type??"Single Family",target:inputs.target_fee}} disabled={busy} load={resetSearch}/>}
+          propertyType:inputs.property_type??"Single Family",target:inputs.target_fee}} disabled={busy} load={resetSearch} onAttemptComplete={()=>{refreshCacheInventory();void checkBudget();}}/>}
         {error && <p className="scanner-error" role="alert">{error}</p>}
         <p className="scanner-muted" role="status">{busy ? "Searching market…" : error ? "Search unsuccessful." : result ? (researchResult ? `${result.research_rows?.length ?? 0} research listings found.` : `${result.screened} properties screened.`) : ""}</p>
       </section>
