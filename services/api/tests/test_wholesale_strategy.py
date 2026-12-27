@@ -17,7 +17,7 @@ LISTED = WholesaleStrategy(mode="listed_assignment", buyer_discount=10, max_sell
 
 def evaluate(*, price=100_000, resale=200_000, repair=20_000, terms=None, strategy=LISTED, reference=REFERENCE):
     return evaluate_strategy_case(price, UnderwritingCase(resale_value=resale),
-                                  terms or UnderwritingTerms(), repair, strategy, reference, today=TODAY)
+                                  terms or UnderwritingTerms(own_cost=1500), repair, strategy, reference, today=TODAY)
 
 
 class WholesaleStrategyTest(unittest.TestCase):
@@ -62,7 +62,7 @@ class WholesaleStrategyTest(unittest.TestCase):
         strategy = LISTED.model_copy(update={"buyer_discount_unit": "dollars", "buyer_discount": 5_000})
         for seller, net in [(64_000, 9_500), (63_200, 10_300)]:
             outcome = evaluate_strategy_case(80_000, UnderwritingCase(resale_value=240_000, seller_price=seller),
-                                             UnderwritingTerms(), 20_000, strategy, REFERENCE, today=TODAY)
+                                             UnderwritingTerms(own_cost=1500), 20_000, strategy, REFERENCE, today=TODAY)
             self.assertEqual(outcome["net_wholesale_income"], net)
             self.assertEqual(outcome["buyer_acquisition_price"], 75_000)
             self.assertEqual(outcome["strategy"]["max_seller_contract_price"], 63_500)

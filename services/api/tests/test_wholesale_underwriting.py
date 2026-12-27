@@ -36,6 +36,50 @@ DETAILED = {
 
 
 class WholesaleUnderwritingTest(unittest.TestCase):
+    def test_contingency_reserve_deducted_once_and_thresholds_reconcile(self):
+        terms = UnderwritingTerms(**DETAILED, buyer_contingency_rate=.1)
+        case = UnderwritingCase(resale_value=200_000, seller_price=110_000)
+        result = solve_case(120_000, case, terms, 20_000)
+        self.assertAlmostEqual(result["buyer_contingency_basis"], 51_300)
+        self.assertAlmostEqual(result["buyer_contingency_cost"], 5_130)
+        self.assertAlmostEqual(result["buyer_project_cost"], 181_430)
+        self.assertAlmostEqual(result["investor_net_profit"], 18_570)
+        self.assertEqual(result["net_wholesale_income"], 13_000)
+        self.assertAlmostEqual(result["cash"]["buyer_peak_cash_before_resale"], 64_430)
+        self.assertAlmostEqual(result["break_even_resale"], (125_000 + 35_300 * 1.1) / (1 - .08 * 1.1))
+        thresholds = result["optimization"]["thresholds"]
+        for changes, repair in [
+            ({"seller_price": thresholds["max_seller_price"]["value"]}, 20_000),
+            ({"resale_value": thresholds["min_resale"]["value"]}, 20_000),
+            ({}, thresholds["max_rehab"]["value"]),
+        ]:
+            corrected = solve_case(120_000, case.model_copy(update=changes), terms, repair)
+            self.assertAlmostEqual(corrected["investor_net_profit"], corrected["investor_required_profit"])
+        self.assertAlmostEqual(result["break_even_buyer_price"],
+                               (200_000 * (1 - .08 * 1.1) - 24_800 * 1.1) / (1 + .084 * 1.1))
+
+    def test_reserve_with_unknown_resale_does_not_understate_cash(self):
+        result = solve_case(120_000, UnderwritingCase(seller_price=110_000), UnderwritingTerms(**DETAILED, buyer_contingency_rate=.1), 20_000)
+        self.assertIsNone(result["buyer_contingency_cost"])
+        self.assertIsNone(result["cash"]["buyer_peak_cash_before_resale"])
+        self.assertIsNotNone(result["cash"]["buyer_cash_due_at_closing"])
+
+    def test_reserve_scanner_matches_detail_and_new_expenses_optional(self):
+        self.assertEqual(UnderwritingTerms().own_cost, 0)
+        self.assertEqual(UnderwritingTerms().buyer_contingency_rate, 0)  # legacy omitted rate
+        row = analyze([listing()], [sale(index) for index in range(1, 6)], buyer_contingency_rate=.1)[0][0]
+        data = inputs(terms={"buyer_contingency_rate": .1}, cases={name: {"seller_price": row["asking_price"]} for name in ("conservative", "central", "optimistic")})
+        results = analyze_wholesale(data)["scenarios"]
+        self.assertEqual(round(results["central"]["net_at_buyer_ceiling"]), row["net_assignment_at_asking_proxy"])
+        self.assertEqual(round(results["central"]["buyer_contingency_at_ceiling"]), row["buyer_contingency_estimate"])
+        self.assertGreater(row["buyer_contingency_estimate"], 0)
+        old = solve_case(100_000, UnderwritingCase(resale_value=200_000), UnderwritingTerms(assignment_fee=12000, own_cost=1500), 20_000)
+        new = solve_case(100_000, UnderwritingCase(resale_value=200_000), UnderwritingTerms(assignment_fee=12000), 20_000)
+        self.assertEqual(old["net_wholesale_income"], 10_500)
+        self.assertEqual(new["net_wholesale_income"], 12_000)
+        with self.assertRaises(ValidationError):
+            UnderwritingTerms(bundled_resale_rate=.8, investor_margin=.1, buyer_contingency_rate=.2)
+
     def test_optimization_classes_and_missing_evidence(self):
         terms = UnderwritingTerms()
         case = UnderwritingCase(resale_value=200_000)
@@ -215,7 +259,7 @@ class WholesaleUnderwritingTest(unittest.TestCase):
         self.assertEqual(result["scenarios"]["central"]["valuation_basis"], "manual_assumption")
 
     def test_unknown_resale_keeps_offer_unknown_and_fixed_fee_cash_separate(self):
-        data = inputs(terms={"assignment_fee": 12_000}, cases={"central": {"resale_value": None}})
+        data = inputs(terms={"assignment_fee": 12_000, "own_cost": 1500}, cases={"central": {"resale_value": None}})
         result = analyze_wholesale(data)["scenarios"]["central"]
         self.assertIsNone(result["max_seller_offer"])
         self.assertIsNone(result["investor_net_profit"])
