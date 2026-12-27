@@ -39,21 +39,23 @@ test("all media and condition summary requests carry authenticated organization 
   const { calls, api } = serviceFixture();
   await api.listPropertyMedia(PROP);
   await api.getPropertyConditionSummary(PROP);
+  await api.getPhotoAnalysisCapability(PROP);
   await api.getPropertyMediaImageUrl(PROP, PHOTO.media_id);
   await api.updatePropertyMedia(PROP, PHOTO.media_id, { caption: "front" });
   await api.setPrimaryPropertyMedia(PROP, PHOTO.media_id);
   await api.deletePropertyMedia(PROP, PHOTO.media_id);
   await api.analyzePropertyMedia(PROP, PHOTO.media_id);
   await api.analyzeAllPropertyMedia(PROP);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 9);
   for (const { url, options } of calls) {
     assert.match(url, /\/properties\/PROP%20001\/media/);
     assert.equal(options.headers.get("Authorization"), "Bearer test-user-token");
     assert.equal(options.headers.get("X-Organization-ID"), ORG);
     assert.equal(options.cache, "no-store");
   }
-  assert.match(calls[2].url, /\/image-url$/);
-  assert.equal(calls[3].options.headers.get("Content-Type"), "application/json");
+  assert.match(calls[2].url, /\/analysis-capability$/);
+  assert.match(calls[3].url, /\/image-url$/);
+  assert.equal(calls[4].options.headers.get("Content-Type"), "application/json");
 });
 
 test("upload keeps browser multipart boundary and makes only one upload request", async () => {
@@ -78,13 +80,14 @@ test("missing session or organization never sends a request", async () => {
   }
 });
 
-function galleryFixture(role, editable) {
+function galleryFixture(role, editable, { enabled = true, consent = true } = {}) {
   const calls = [], effects = [];
   const exports = {};
-  const state = [`${ORG}:${PROP}`, [PHOTO], PHOTO, null, false, false, false, false, "", ""];
+  const state = [`${ORG}:${PROP}`, [PHOTO], PHOTO, null, false, false, false, false, "", "", { enabled, max_batch_size: 12 }, "", false, "", `${ORG}:${PROP}`];
   let index = 0;
   const services = {
     listPropertyMedia: async (...args) => { calls.push(["list", ...args]); return [PHOTO]; },
+    getPhotoAnalysisCapability: async (...args) => { calls.push(["capability", ...args]); return { enabled, max_batch_size: 12 }; },
     getPropertyMediaAnalysis: async (...args) => { calls.push(["readAnalysis", ...args]); return null; },
     analyzePropertyMedia: async (...args) => { calls.push(["analyze", ...args]); return {}; },
     analyzeAllPropertyMedia: async (...args) => { calls.push(["analyzeAll", ...args]); return { completed: 1, failed: 0 }; },
@@ -109,7 +112,7 @@ function galleryFixture(role, editable) {
     "../../services/propertyMediaService": services,
   };
   runInNewContext(compile("../src/components/property-detail/PropertyMediaGallery.tsx"), {
-    exports, require: name => imports[name], Event, window: { dispatchEvent() {} },
+    exports, require: name => imports[name], Event, window: { dispatchEvent() {}, confirm(message) { calls.push(["confirm", message]); return consent; } },
   });
   const tree = exports.default({ propertyId: PROP, editable });
   return { calls, effects, tree };
@@ -128,7 +131,7 @@ test("viewer and owner with editable=false have no photo mutation or analysis co
     const { calls, tree } = galleryFixture(role, editable);
     const labels = buttonLabels(tree);
     assert.ok(labels.includes("Refresh photo links"));
-    for (const label of ["Analyze All Photos","Analyze Photo","Reanalyze","Set primary","Delete"]) assert.ok(!labels.includes(label));
+    for (const label of ["Analyze all photos","Analyze photo","Reanalyze photo","Set primary","Delete"]) assert.ok(!labels.includes(label));
     assert.equal(nodes(tree, "input").length, 0);
     assert.equal(calls.length, 0);
     const images = nodes(tree, "img");
@@ -142,16 +145,44 @@ test("viewer and owner with editable=false have no photo mutation or analysis co
 
 test("owner upload and analyze are explicit controls, never analysis on photo-list mount", async () => {
   const { calls, effects, tree } = galleryFixture("owner", true);
-  assert.ok(buttonLabels(tree).includes("Analyze Photo"));
-  assert.ok(buttonLabels(tree).includes("Analyze All Photos"));
+  assert.ok(buttonLabels(tree).includes("Analyze photo"));
+  assert.ok(buttonLabels(tree).includes("Analyze all photos"));
   assert.equal(nodes(tree, "input").filter(input => input.props.type === "file").length, 1);
   assert.equal(calls.length, 0);
   effects.forEach(effect => effect());
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(calls, [["list", PROP]]);
-  const analyze = nodes(tree, "button").find(button => button.props.children === "Analyze Photo");
+  assert.deepEqual(calls, [["list", PROP], ["capability", PROP]]);
+  const analyze = nodes(tree, "button").find(button => button.props.children === "Analyze photo");
   analyze.props.onClick();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(calls.filter(call => call[0] === "analyze").length, 1);
   assert.equal(calls.filter(call => call[0] === "analyzeAll").length, 0);
+});
+
+test("unconfigured AI and declined consent cannot send an analysis request", async () => {
+  for (const options of [{ enabled: false }, { consent: false }]) {
+    const { calls, tree } = galleryFixture("owner", true, options);
+    const single = nodes(tree, "button").find(button => button.props.children === "Analyze photo");
+    const all = nodes(tree, "button").find(button => button.props.children === "Analyze all photos");
+    if (options.enabled === false) {
+      assert.equal(single.props.disabled, true);
+      assert.equal(all.props.disabled, true);
+    }
+    single.props.onClick(); all.props.onClick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(calls.filter(call => call[0] === "analyze" || call[0] === "analyzeAll").length, 0);
+    if (options.consent === false) assert.equal(calls.filter(call => call[0] === "confirm").length, 2);
+  }
+});
+
+test("multiple permitted uploads are sequential, do not invoke AI, and remain separate from consent", async () => {
+  const { calls, tree } = galleryFixture("owner", true);
+  const input = nodes(tree, "input").find(input => input.props.type === "file");
+  assert.equal(input.props.multiple, true);
+  const file1 = new File(["fixture1"], "front.png", { type: "image/png" });
+  const file2 = new File(["fixture2"], "back.png", { type: "image/png" });
+  input.props.onChange({ target: { files: [file1, file2] }, currentTarget: { value: "file" } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls.filter(call => call[0] === "upload"), [["upload", PROP, file1], ["upload", PROP, file2]]);
+  assert.equal(calls.filter(call => call[0] === "analyze" || call[0] === "analyzeAll" || call[0] === "confirm").length, 0);
 });

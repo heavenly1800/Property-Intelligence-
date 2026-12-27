@@ -141,3 +141,36 @@ test("research and independent filters expose financial paths without allowing w
     assert.equal(Object.values(summary[band]).reduce((a, b) => a + b, 0), rows.length);
   }
 });
+
+test("diligence auto-checks require explicit verification, a finding and evidence source", async () => {
+  const { autoDiligenceChecks, syncDiligenceChecks, diligenceItems, diligenceChecklist } =
+    await import("../src/pages/wholesaleAcquisitionModel.ts");
+  const verified = {status:"Verified by user",finding:"Confirmed from actual source",reference:"Source reference"};
+  const availability = "Verify listing availability";
+  const ownership = "Verify ownership and title";
+  const oldManual = "Confirm transaction expenses";
+  const partial = {"Listing identity and status": {...verified, status:"Unverified"}};
+  assert.deepEqual(autoDiligenceChecks(partial), []);
+  assert.deepEqual(autoDiligenceChecks({"Listing identity and status": {...verified, reference:" "}}), []);
+  assert.deepEqual(autoDiligenceChecks({"Listing identity and status": {...verified, finding:" "}}), []);
+  const complete = {"Listing identity and status": verified};
+  assert.deepEqual(autoDiligenceChecks(complete), [availability]);
+  assert.deepEqual(syncDiligenceChecks(partial, complete, [oldManual]), [availability, oldManual]);
+  assert.deepEqual(syncDiligenceChecks(complete, partial, [availability, oldManual]), [oldManual]);
+  const one = {...complete, "Ownership and seller authority": verified};
+  assert.ok(!autoDiligenceChecks(one).includes(ownership));
+  const both = {...one, "Title and liens": verified};
+  assert.ok(autoDiligenceChecks(both).includes(ownership));
+  assert.deepEqual(autoDiligenceChecks(Object.fromEntries(
+    Object.values(diligenceChecklist).flat().map(topic => [topic, verified])
+  )), diligenceItems);
+  assert.equal(diligenceItems.length, 9);
+});
+
+test("conflicting research removes a prior check and never completes a grouped item", async () => {
+  const { syncDiligenceChecks, diligenceHasConflict } = await import("../src/pages/wholesaleAcquisitionModel.ts");
+  const item = "Verify ownership and title";
+  const conflict = {"Title and liens": {status:"Conflicting evidence",finding:"Title report differs",reference:"Title report"} };
+  assert.equal(diligenceHasConflict(conflict,item),true);
+  assert.deepEqual(syncDiligenceChecks({}, conflict, [item,"Review comparable sales"]),["Review comparable sales"]);
+});

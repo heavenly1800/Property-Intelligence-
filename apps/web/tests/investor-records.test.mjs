@@ -117,3 +117,20 @@ test('deed checklist requires exact verified-by-user facts, source and instrumen
   assert.equal(activityModel.checkedTransferCount([exampleEvidence,otherEvidence],checks),2);
   assert.equal(activityModel.checkedTransferCount([exampleEvidence],checks),1);
 });
+
+test('simple view hides detailed map and ZIP filter without changing public-record shortlist',async()=>{
+  const f=fixture();
+  nodes(f.render({...market,technicalView:false}),'button')[0].props.onClick();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  let tree=f.render({...market,technicalView:false});
+  assert.equal(nodes(tree,'svg').length,0);
+  assert.ok(nodes(tree,'h4').some(x=>x.props.children==='Fixture LLC'));
+  assert.ok(nodes(tree,'h4').some(x=>x.props.children==='Other LLC'));
+  tree=f.render({...market,technicalView:true});
+  assert.equal(nodes(tree,'svg').length,1);
+  nodes(tree,mapModule.default)[0].props.onChooseZip('43611');
+  tree=f.render({...market,technicalView:false});
+  assert.ok(nodes(tree,'h4').some(x=>x.props.children==='Fixture LLC'));
+  assert.ok(nodes(tree,'h4').some(x=>x.props.children==='Other LLC'));
+  assert.equal(f.calls.length,1);
+});

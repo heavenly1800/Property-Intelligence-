@@ -39,3 +39,40 @@ test("matching stored opt-outs and do-not-contact restrictions block outreach", 
   assert.equal(contactRestricted(contacts,"phone","+1 (760) 555-0134"),true);
   assert.equal(contactRestricted([{email:"agent@example.com",email_consent_status:"prohibited"}],"email","agent@example.com"),true);
 });
+
+import { initialProposalContact, validProposedPrice, applyProposalSuggestions, suggestedProposalTerms } from "../src/pages/sellerProposalModel.ts";
+
+test("prefills only positive modeled prices and a single unambiguous cached representative", () => {
+  assert.equal(validProposedPrice(64500), 64500);
+  for (const amount of [NaN, Infinity, -1, 0, 100000001]) assert.equal(validProposedPrice(amount), null);
+  const agent = { role: "Listing agent", name: "Example Agent", email: "example@example.com" };
+  assert.deepEqual(initialProposalContact([agent]), { name: "Example Agent", email: "example@example.com" });
+  assert.deepEqual(initialProposalContact([agent, agent]), { name: "Example Agent", email: "example@example.com" });
+  assert.deepEqual(initialProposalContact([agent, { role: "Office", name: "Different representative", email: "other@example.com" }]), { name: "", email: "" });
+  assert.deepEqual(initialProposalContact([{ role: "Representative", name: "Pending", email: "recipient@example.com?bcc=bad@example.com" }]), { name: "Pending", email: "" });
+  assert.deepEqual(initialProposalContact([]), { name: "", email: "" });
+});
+
+test("suggestions fill missing fields only, never change seller price, contact, property, or existing wording", () => {
+  const input = { ...draft, inspection: "", assignment: "", other: "", message: "" };
+  const result = applyProposalSuggestions(input, suggestedProposalTerms);
+  assert.equal(result.price, input.price);
+  assert.equal(result.property, input.property);
+  assert.equal(result.sender, input.sender);
+  assert.equal(result.recipientName, input.recipientName);
+  assert.equal(result.timing, input.timing);
+  assert.equal(result.inspection, suggestedProposalTerms.inspection);
+  assert.equal(result.message, suggestedProposalTerms.message);
+  assert.equal(result.other, "");
+  assert.equal(applyProposalSuggestions({ ...draft, message: "My custom message" }, suggestedProposalTerms).message, "My custom message");
+  assert.match(result.assignment, /If an assignment is considered/);
+  assert.doesNotMatch(result.inspection, /\d/);
+});
+
+test("an edited message is included in copy and encoded email draft while the fixed nonbinding disclaimer remains", () => {
+  const edit = { ...draft, message: "Let's discuss the property's condition before agreeing to any terms." };
+  const preview = buildSellerProposal(edit);
+  assert.match(preview.body, /Let's discuss the property's condition/);
+  assert.match(preview.body, /nonbinding expression of interest only/);
+  assert.equal(new URL(sellerProposalMailto("agent@example.com", edit)).searchParams.get("body"), preview.body);
+});
