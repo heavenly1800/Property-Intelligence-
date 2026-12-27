@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import { AuthProvider } from './context/AuthContext.tsx'
 import { readPublicConfig } from './lib/config.ts'
+import './professional-midnight.css'
 
 const configuration = readPublicConfig()
 createRoot(document.getElementById('root')!).render(
