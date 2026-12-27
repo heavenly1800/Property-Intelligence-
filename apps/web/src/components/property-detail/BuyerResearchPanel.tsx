@@ -19,7 +19,7 @@ export default function BuyerResearchPanel(market: InvestorRecordMarket) {
     {canManageBuyers(role)&&<div className="buyer-research-actions">
       <Link className="wholesale-button" to="/buyers" state={subject?{buyerMatchSubject:subject}:undefined}>Match our private buyers</Link>
     </div>}
-    <InvestorRecordsPanel {...market} onChooseBusiness={canManageBuyers(role)?name=>{setCompany(name);setSource("");setRecordOpen(true);}:undefined}/>
+    <InvestorRecordsPanel {...market} canReviewDeeds={canManageBuyers(role)} onChooseBusiness={canManageBuyers(role)?name=>{setCompany(name);setSource("");setRecordOpen(true);}:undefined}/>
     <details><summary>Additional business research and verification links</summary>
     <p>Research investment companies, acquisition programs and local investor associations for this market and property type. These external links are supplemental, not a list of confirmed buyers.</p>
     {links.length?<div className="buyer-research-actions">{links.map(link=><a key={link.label} href={link.url} target="_blank" rel="noopener noreferrer" className="wholesale-button">{link.label} ↗</a>)}</div>:<p>City and state must be available to generate market-specific research links.</p>}

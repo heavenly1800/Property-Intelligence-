@@ -4,3 +4,24 @@
 .buyer-research-panel details { padding-block:14px 0; border-top:1px solid #d7e4e6; }
 .buyer-research-panel summary { font-weight:600; cursor:pointer; }
 .buyer-research-panel a.wholesale-button { display:inline-flex; align-items:center; text-decoration:none; }
+.investor-activity { margin-block: 16px; }
+.investor-map { margin: 12px 0; padding: 12px; border: 1px solid var(--pi-divider, #cedfe0); border-radius: 12px; }
+.investor-map svg { display:block; width:100%; max-width:460px; max-height:360px; margin-inline:auto; margin-block:14px; }
+.investor-map-cell { fill: #36847c; stroke: #448e85; stroke-width: 1; }
+.investor-map-count, .investor-map-zip { font-weight:700; fill:var(--pi-text,#122829); stroke:var(--pi-panel,#fff); stroke-width:1.15px; paint-order:stroke fill; }
+.investor-map-count { font-size:16px; }
+.investor-map-zip { font-size:10px; }
+.investor-zip-scroll { overflow-x:auto; padding-bottom:4px; }
+.investor-zip-table { width:100%; border-collapse:collapse; min-width:330px; }
+.investor-zip-table caption { text-align:left; padding-bottom:8px; }
+.investor-zip-table :is(th,td) { border-bottom:1px solid var(--pi-divider,#d7e4e6); padding:8px; text-align:left; font-size:.86rem; }
+.investor-zip-table button { white-space:normal; text-align:left; }
+.investor-zip-table button[aria-pressed=true] { outline:2px solid var(--pi-teal,#157269); outline-offset:1px; }
+.investor-evidence-row { margin-bottom:14px; }
+.investor-deed-form { padding:8px; margin:6px 0; }
+.investor-deed-form .wholesale-field { margin:12px 0; }
+.investor-deed-checks { display:grid; gap:10px; margin-block:10px; }
+.investor-deed-checks label { display:flex; align-items:flex-start; gap:.35rem; }
+.investor-deed-checks input { flex-shrink:0; margin-top:4px; }
+.investor-reviewed { overflow-wrap:anywhere; }
+.investor-candidate[hidden] { display:none; }
