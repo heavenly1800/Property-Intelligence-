@@ -301,9 +301,10 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           <p className="negotiation-offer-range">{recommendation ? `Estimated offer range: ${usd(recommendation.low)} – ${usd(recommendation.high)}` :
             pending ? "Recalculating offer range…" : "No supported negotiation range for current assumptions."}</p>
           <small>Based on your profit goal and the buyer’s target profit. We do not know what the seller will accept.</small>
-          {recommendation && editable && <div className="wholesale-actions"><button type="button" className="wholesale-button"
-            disabled={centralSeller === recommendation.recommended}
-            onClick={() => setDraft(current => updateNegotiatedSellerPrice(current, recommendation.recommended))}>Use recommended starting price</button></div>}
+          {recommendation && editable && <div className="wholesale-actions">{centralSeller === recommendation.recommended
+            ? <span className="scanner-classification recommended-price-applied" role="status">✓ Recommended price applied</span>
+            : <button type="button" className="scanner-primary"
+              onClick={() => setDraft(current => updateNegotiatedSellerPrice(current, recommendation.recommended))}>Use recommended starting price</button>}</div>}
         </div>
         <div className="negotiation-ask"><span>Original asking price</span><strong>{usd(row.asking_price)}</strong>
           <small>Offer price being tested: {usd(centralSeller)}</small>
