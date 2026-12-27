@@ -11,7 +11,7 @@ const money = (value:number) => new Intl.NumberFormat("en-US",{style:"currency",
 type Result = {source:string; source_url:string; cache_fetched_at:string|null; records_reviewed:number; comparable_records:number; business_candidates:number; candidates:InvestorCandidate[]; activity?:SaleActivity; price_range:{low:number;high:number}; size_filter_applied:boolean; lookback_days:number; live_requests:number; buyer_verification:string};
 export type InvestorRecordMarket = ResearchMarket & {sqft?:number|null; zipCode?:string|null; county?:string|null; scanType?:ProviderPropertyType};
 
-export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onChooseBusiness?:(name:string)=>void;canReviewDeeds?:boolean}) {
+export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onChooseBusiness?:(name:string)=>void;canReviewDeeds?:boolean;technicalView?:boolean}) {
  const validated = researchMarket(market), propertyType = market.scanType ?? propertyTypes.find(type=>type===market.propertyType);
  const validPrice = typeof market.buyerPrice === "number" && Number.isFinite(market.buyerPrice) && market.buyerPrice > 0;
  const body = validated && propertyType && validPrice ? {...validated,property_type:propertyType,buyer_price:market.buyerPrice,sqft:typeof market.sqft==="number"&&market.sqft>0?market.sqft:null,zip_code:market.zipCode&&/^\d{5}$/.test(market.zipCode)?market.zipCode:null}:null;
@@ -28,7 +28,8 @@ export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onC
      setSearch(old=>old?.key===key&&old.run===run?{key,busy:false,result,run}:old);
    }catch(error){setSearch(old=>old?.key===key&&old.run===run?{key,busy:false,run,error:error instanceof Error?error.message:"Cached sale records unavailable."}:old);}
  }
- const selectedZip=current?.selectedZip??"";
+ const showTechnical=market.technicalView!==false;
+ const selectedZip=showTechnical?(current?.selectedZip??""):"";
  const chooseZip=(zip:string)=>setSearch(old=>old?.key===key?{...old,selectedZip:zip}:old);
  const result=current?.result;
  const activity=result?validateSaleActivity(result.activity,result.comparable_records):null;
@@ -39,7 +40,7 @@ export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onC
  const orderedCandidates=result?[...displayedCandidates,...result.candidates.filter(candidate=>!selected.has(candidate))]:[];
  return <section className="facts-card" aria-labelledby="recorded-investors-title">
   <h3 id="recorded-investors-title">Find investors from recorded sales</h3>
-  <p>See where similar homes sold and look for businesses currently listed as owners. This uses public-record-derived data already cached by the scanner. No live API calls or credits.</p>
+  <p>Look for businesses currently listed as owners of similar sold properties. This uses public-record-derived data already cached by the scanner. No live API calls or credits.</p>
   {body?<p>Same market and property type · last 180 days · reported sale prices {money(body.buyer_price!*.65)}–{money(body.buyer_price!*1.35)}{body.sqft?" · size within 25%":" · size unknown (not filtered)"}.</p>:<p>A supported property type and calculated positive end-buyer price are needed to match records.</p>}
   <button className="wholesale-button" type="button" disabled={!body||current?.busy} onClick={()=>void find()}>{current?.busy?"Checking cached records…":"Find investors from sale records"}</button>
   {current?.error&&<p role="alert" className="wholesale-warning">{current.error}</p>}
@@ -47,7 +48,7 @@ export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onC
    <p><strong>{result.business_candidates} current business owner candidate{result.business_candidates===1?"":"s"}</strong> from {result.comparable_records} qualifying recent sale records ({result.records_reviewed} cached records reviewed). {result.cache_fetched_at?`Data cached ${new Date(result.cache_fetched_at).toLocaleDateString()}.`:"Cache date unavailable."} Up to 30 companies shown.</p>
    <p className="scanner-muted">Ranked by distinct similar sold properties, same ZIP matches, price similarity, and most recent sale. {result.buyer_verification} Some sales may be non-arm’s-length transfers. No individual owners or mailing addresses are shown.</p>
    <p><strong>Verified purchasers from this feed: unavailable.</strong> The current-owner field does not identify who purchased a property. Confirm the named grantee and type of transfer against official county records.</p>
-   {activity?<InvestorActivityMap activity={activity} selectedZip={selectedZip} onChooseZip={chooseZip}/>:<p className="scanner-muted">Geographic activity data is unavailable in this response. The sale records and business evidence below can still be reviewed.</p>}
+   {showTechnical && (activity?<InvestorActivityMap activity={activity} selectedZip={selectedZip} onChooseZip={chooseZip}/>:<p className="scanner-muted">Geographic activity data is unavailable in this response. The sale records and business evidence below can still be reviewed.</p>)}
    <h4>{selectedZip?`Current business owners · ZIP ${selectedZip}`:"Current business owners to research"}</h4>
    {result.candidates.length===0&&<p>No eligible business owners found in the cached comparable records. This does not mean no investors buy in this market.</p>}
    {selectedZip&&displayedCandidates.length===0&&<p>No current business owner candidates in this ZIP among the returned shortlist.</p>}

@@ -25,3 +25,5 @@
 .investor-deed-checks input { flex-shrink:0; margin-top:4px; }
 .investor-reviewed { overflow-wrap:anywhere; }
 .investor-candidate[hidden] { display:none; }
+.buyer-research-panel > summary { padding: 2px 0; font-size: 1.125rem; }
+.buyer-research-panel > .facts-card { margin-block: 12px; }
