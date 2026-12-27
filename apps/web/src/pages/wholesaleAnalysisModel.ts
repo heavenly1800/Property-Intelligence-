@@ -436,6 +436,38 @@ export function matchingNegotiationPrice(row: Deal, inputs: ScannerAssumptions):
   return floor;
 }
 
+/**
+ * Model a negotiating window rather than assuming the seller accepts the
+ * largest discount. The upper end preserves the existing minimum income
+ * match in the downside model; the headline estimates use the middle value
+ * model and its buyer ceiling. No seller acceptance probability is implied.
+ */
+export function negotiationProfitWindow(asking: number, discountPercent: number, target: number, expenses: number,
+    cautiousBuyerPrice: number | null | undefined, middleBuyerPrice: number | null | undefined) {
+  const low = preferredSellerPrice(asking, discountPercent);
+  if (low == null || cautiousBuyerPrice == null || middleBuyerPrice == null ||
+      ![target, expenses, cautiousBuyerPrice, middleBuyerPrice].every(Number.isFinite) ||
+      target < 0 || expenses < 0 || cautiousBuyerPrice <= 0 || middleBuyerPrice <= 0) return null;
+  const minNet = Math.max(.01, Math.ceil(target * minimumIncomeMatchPercent) / 100);
+  const buyerCeiling = Math.min(cautiousBuyerPrice, middleBuyerPrice);
+  const high = Math.floor(Math.min(asking, buyerCeiling - expenses - minNet) * 100 + 1e-8) / 100;
+  if (high < low) return null;
+  const recommended = Math.round((low + high) * 50) / 100;
+  const netAt = (seller: number) => Math.round((middleBuyerPrice - seller - expenses) * 100) / 100;
+  return { sellerLow: low, sellerHigh: high, sellerRecommended: recommended,
+    profitLow: netAt(high), profitHigh: netAt(low), profitEstimate: netAt(recommended),
+    buyerPrice: middleBuyerPrice };
+}
+
+export function negotiatedProfitEstimate(row: Deal, inputs: ScannerAssumptions) {
+  const floor = matchingNegotiationPrice(row, inputs);
+  const cautious = row.strategy_analysis?.conservative;
+  const middle = row.strategy_analysis?.central;
+  if (floor == null || cautious?.mode !== "listed_assignment" || middle?.mode !== "listed_assignment") return null;
+  return negotiationProfitWindow(row.asking_price, middle.max_seller_discount_pct, inputs.target_fee,
+    inputs.own_cost, cautious.max_buyer_acquisition_price, middle.max_buyer_acquisition_price);
+}
+
 /** Change only the scenario seller prices. Never rewrite the recorded asking
  * price or discard the user's other underwriting edits. Null means asking. */
 export function withScenarioSellerPrice(draft: UnderwritingDraft, price: number | null): UnderwritingDraft {
@@ -446,8 +478,8 @@ export function withScenarioSellerPrice(draft: UnderwritingDraft, price: number 
 
 export function initialMatchedDraft(row: Deal, inputs: ScannerAssumptions): UnderwritingDraft {
   const draft = initialDraft(row, inputs);
-  const floor = matchingNegotiationPrice(row, inputs);
-  return floor == null ? draft : withScenarioSellerPrice(draft, floor);
+  const price = negotiatedProfitEstimate(row, inputs)?.sellerRecommended ?? matchingNegotiationPrice(row, inputs);
+  return price == null ? draft : withScenarioSellerPrice(draft, price);
 }
 
 export function restoreMarketValues(draft: UnderwritingDraft, row: Deal): UnderwritingDraft {

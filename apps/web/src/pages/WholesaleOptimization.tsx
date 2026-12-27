@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { hypotheticalDraft, optimizationMoney, optimizationShortfall, optimizationThreshold, percent, scenarioNames } from "./wholesaleAnalysisModel";
+import { hypotheticalDraft, optimizationMoney, optimizationShortfall, optimizationThreshold, percent, scenarioNames, usd } from "./wholesaleAnalysisModel";
 import type { Optimization, UnderwritingDraft, UnderwritingResult } from "./wholesaleAnalysisModel";
 import { StrategyResults } from "./WholesaleStrategy";
 
@@ -23,6 +23,22 @@ const thresholdLabels: Record<string, string> = {
   min_resale: "Minimum resale threshold requiring evidence",
   break_even_seller_price: "Seller ceiling at zero wholesale income",
 };
+
+/** Plain-language at-asking explanation; detailed solver output stays in Technical mode. */
+export function SimpleDealGuidance({ diagnostic, asking }: { diagnostic: Optimization; asking: number }) {
+  const ceiling = diagnostic.thresholds?.max_seller_price;
+  const reduction = diagnostic.thresholds?.seller_reduction;
+  const net = diagnostic.criteria.net_income?.current;
+  return <div>
+    <p>At the listed price{Number.isFinite(asking) ? ` of ${usd(asking)}` : ""}, {net == null || !Number.isFinite(net) ? "your profit is not known" :
+      net < 0 ? `the deal is short by ${usd(Math.abs(net))}` : `your estimated profit is ${usd(net)}`}.</p>
+    {ceiling?.status === "achievable" && ceiling.value != null && Number.isFinite(ceiling.value) && ceiling.value > 0
+      ? <p>{ceiling.value < asking
+        ? <>To meet your full profit goal and the buyer’s requirements, offer <strong>{usd(Math.floor(ceiling.value))} or less</strong>{reduction?.value != null && reduction.value > 0 ? ` (at least ${usd(Math.ceil(reduction.value))} below asking)` : ""}.</>
+        : <>The asking price is within the calculated limit for your full profit goal and the buyer’s requirements.</>}</p>
+      : <p>We don’t have a supported offer price for all your goals yet. Check the resale value, condition and costs before proceeding.</p>}
+  </div>;
+}
 
 export function OptimizationDetails({ diagnostic }: { diagnostic: Optimization }) {
   return <>

@@ -89,3 +89,8 @@
   .professional-scanner .scanner-search-controls .scanner-primary {justify-content:center;}
   .professional-scanner .wholesale-field :is(input,select) {font-size:16px;}
 }
+
+.scanner-profit-summary { padding: 14px; margin-block: 10px; border: 1px solid var(--scanner-border); border-radius: 10px; background: var(--scanner-light); overflow-wrap: anywhere; }
+.scanner-profit-summary > span, .scanner-profit-summary > small { display:block; color:var(--scanner-muted); font-size:.86rem; }
+.scanner-profit-summary > strong { display:block; color:var(--scanner-ink); font-size:clamp(1.55rem, 5vw, 2rem); line-height:1.15; margin-block:4px 8px; }
+.scanner-profit-summary p { margin-block:8px; }

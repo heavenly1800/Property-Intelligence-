@@ -31,7 +31,7 @@ function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
   ]);
   const metrics = [
     ["Saved asking price", row.asking_price], ["Saved repair estimate", row.rehab],
-    ["Your profit goal", row.target_income], ["Your middle profit estimate", row.estimated_income],
+    ["Your profit goal", row.target_income], ["Your saved profit estimate", row.estimated_income],
     ["Highest estimated seller offer", row.max_seller_price],
   ] as const;
   return <article className="command-card scanner-card">
