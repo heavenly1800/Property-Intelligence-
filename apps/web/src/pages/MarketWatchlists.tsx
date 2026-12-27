@@ -7,6 +7,7 @@ import type { RecentSearch } from "./wholesaleSearchHistory";
 import { compareWatchlist, newWatchlist, readWatchlists, saveWatchlist, staleDate, staleAfterDays,
   watchlistId, watchlistKey, watchlistLimit, withinBudget, writeWatchlists, validSnapshot } from "./marketWatchlistModel";
 import type { Change, Watchlist } from "./marketWatchlistModel";
+import ListingRefresh from "./ListingRefresh";
 
 const changeLabels: Record<Change["kind"], string> = {
   new: "New to cached page", price: "Reported price changed", possible_relist: "Possible relisting (source listed date changed)",
@@ -18,8 +19,8 @@ function criteriaLabel(c: RecentSearch) {
 function dateLabel(date: string | null) {
   return date ? new Date(date).toLocaleString() : "Not checked";
 }
-function WatchlistCard({ watch, disabled, running, load, check }: {
-  watch: Watchlist; disabled: boolean; running: boolean; load:()=>void; check:()=>void;
+function WatchlistCard({ watch, disabled, running, load, check, onAttemptComplete }: {
+  watch: Watchlist; disabled: boolean; running: boolean; load:()=>void; check:()=>void; onAttemptComplete:()=>void;
 }) {
   const s=watch.snapshot;
   const relevant=s?.rows.filter(r=>withinBudget(r.price,watch.criteria))??[];
@@ -35,6 +36,7 @@ function WatchlistCard({ watch, disabled, running, load, check }: {
       <button type="button" className="wholesale-button" disabled={disabled} onClick={load}>Load search criteria</button>
       <button type="button" className="wholesale-button" disabled={disabled} onClick={check}>{running?"Checking cache…":"Check cached changes"}</button>
     </div>
+    {s ? <ListingRefresh criteria={watch.criteria} snapshotCity={s.city} snapshotFetchedAt={s.fetched_at} disabled={disabled} onAttemptComplete={onAttemptComplete}/> : <p className="scanner-muted">Check cached changes first to save a baseline before any intentional refresh.</p>}
     {s && <>
       <p><strong>Cached page:</strong> {dateLabel(s.fetched_at)} · {staleDate(s.fetched_at)==="stale"?"Stale (older than "+staleAfterDays+" days)":staleDate(s.fetched_at)==="unknown"?"Freshness unknown":"Recently fetched, not live verified"}.</p>
       <p>{s.source_row_count} source records · {relevant.length} observed prices in your range · {oldCount} last-seen dates older than {staleAfterDays} days · {unknownCount} unknown last-seen dates. {unconfirmedCount} do not have an active status reported in this page; none are live-verified.</p>
@@ -56,7 +58,7 @@ function WatchlistCard({ watch, disabled, running, load, check }: {
     </>}
   </article>;
 }
-function WatchlistScope({ storageKey, current, disabled, load }: {storageKey:string;current:RecentSearch;disabled:boolean;load:(c:RecentSearch)=>void}) {
+function WatchlistScope({ storageKey, current, disabled, load, onAttemptComplete }: {storageKey:string;current:RecentSearch;disabled:boolean;load:(c:RecentSearch)=>void;onAttemptComplete:()=>void}) {
   const [watchlists,setWatchlists]=useState(()=>readWatchlists(browserHistoryStorage(),storageKey));
   const [busy,setBusy]=useState<string|null>(null);
   const [feedback,setFeedback]=useState("");
@@ -96,11 +98,11 @@ function WatchlistScope({ storageKey, current, disabled, load }: {storageKey:str
     {storageFailed&&<p role="alert">Browser storage is unavailable or full. Changes are temporary until storage is available.</p>}
     {feedback&&<p role="status">{feedback}</p>}
     {watchlists.map(w=><WatchlistCard key={watchlistId(w.criteria)} watch={w} disabled={disabled||busy!==null} running={busy===watchlistId(w.criteria)}
-      load={()=>load(w.criteria)} check={()=>void check(w)}/>)}
-    <p className="scanner-muted">No automatic searches or fresh data purchases occur. The current provider cache stores one page per query; the same stored page will not detect market changes. A future separately approved refresh would be needed for new data.</p>
+      load={()=>load(w.criteria)} check={()=>void check(w)} onAttemptComplete={onAttemptComplete}/>)}
+    <p className="scanner-muted">No automatic searches or fresh data purchases occur. Comparing the same stored page cannot detect market changes. Where separately enabled, an eligible owner can deliberately refresh one listing page above.</p>
   </details>;
 }
-export default function MarketWatchlists(props:{current:RecentSearch;disabled:boolean;load:(c:RecentSearch)=>void}) {
+export default function MarketWatchlists(props:{current:RecentSearch;disabled:boolean;load:(c:RecentSearch)=>void;onAttemptComplete:()=>void}) {
   const {session,organizationId}=useAuth();
   const key=watchlistKey(session?.user.id,organizationId);
   return key?<WatchlistScope key={key} storageKey={key} {...props}/>:null;
