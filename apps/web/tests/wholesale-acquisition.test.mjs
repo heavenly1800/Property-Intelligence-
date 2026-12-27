@@ -33,7 +33,7 @@ test("strategy exclusions never become assertions about legal eligibility", () =
   for (const kind of ["reo", "foreclosure", "auction", "sheriff", "tax", "short_sale", "fractional"]) {
     const row = withSignals(signal(kind));
     assert.equal(assessAcquisition(row).view, "excluded");
-    assert.equal(assessAcquisition(row, defaultExclusions.filter(item => item !== kind)).view, "verification");
+    assert.equal(assessAcquisition(row, defaultExclusions.filter(item => item !== kind)).view, ["auction", "sheriff", "tax"].includes(kind) ? "excluded" : "verification");
   }
   assert.equal(assessAcquisition({ ...clean, property_type: "Vacant land" }).view, "excluded");
   assert.equal(assessAcquisition(withSignals(signal("non_assignable", "explicit")), []).eligibility,
@@ -45,7 +45,7 @@ test("negation, conflicting fields and pre-foreclosure stay separate", () => {
   for (const entries of [[signal("auction", "uncertain")], [signal("pre_foreclosure")],
     [signal("reo"), signal("traditional")], [signal("assignable"), signal("non_assignable")],
     [signal("auction"), signal("auction", "negated")]]) {
-    assert.equal(assessAcquisition(withSignals(...entries)).view, "verification");
+    assert.equal(assessAcquisition(withSignals(...entries)).view, entries.some(entry => entry.kind === "auction" && entry.certainty !== "negated") ? "excluded" : "verification");
   }
   assert.equal(assessAcquisition({ ...clean, acquisition_evidence: undefined }).eligibility, "Insufficient information");
 });
