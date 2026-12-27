@@ -48,6 +48,9 @@ export type MarketFilters = {
 
 export const defaultFilters: MarketFilters = { category: "", address: "", evidence: "", risk: "", sort: "ranked" };
 
+/** New wholesale scans favor repair opportunities while preserving unknown and reported pre-foreclosure research. */
+export const newWholesaleScanFilters: MarketFilters = { ...defaultFilters, condition: "exclude_renovated", sort: "condition" };
+
 export function reviewFlag(row: Deal) {
   return row.category === "Verification required" || evidenceQuality(row) === "weak" || Boolean(row.listing_anomalies?.length) ||
     /extreme asking price|listing text:/.test(row.flags ?? "");
