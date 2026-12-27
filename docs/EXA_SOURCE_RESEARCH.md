@@ -12,8 +12,12 @@ that may help the owner investigate one of the priority pending listings.
 - User explicitly authorizes one search from a known cached listing; the
   backend constructs the query from the public listing address, not arbitrary
   prompts, CRM notes, names, or financial assumptions.
-- One Lite request with at most eight results; no page-content, highlights,
-  summaries, scraping, AI inference, or retries. At the published $4/1,000
+- One Lite request with at most eight results, including cached highlights.
+  Lite serves cached contents only; no live fetch, separate contents request,
+  full text, summaries, images, scraping, AI inference, or retries. An exact
+  full address (including available unit and ZIP) must match the title and
+  the same excerpt before a single short repair-related quote may be shown.
+  Quotes are unverified, potentially stale claims, not repair estimates. At the published $4/1,000
   Lite-search price, 500 requests have an estimated search cost of $2. Check
   provider pricing before enabling. Use a dedicated free Starter key without
   a payment method and confirm permitted private pilot usage. Do not upgrade
@@ -22,11 +26,11 @@ that may help the owner investigate one of the priority pending listings.
   RentCast. On uncertainty, disabled feature, missing migration/key, or reservation
   failure, no outbound request. Requests are retained on provider failure.
 - No Exa output is stored by the application in PostgreSQL or CRM; source
-  links are transient UI results. Do not store/reuse source content contrary
+  links and limited quotes are transient UI results. Do not store/reuse source content contrary
   to license or terms.
-- The title/URL is only a research lead, not a certification. Do not use it as
+- The title/URL and cached quote are only research leads, not a certification. Do not use it as
   proof of regular sale, current price, identity, assignability or active
-  status. No automatic eligibility or price changes. Known/suspected auctions
+  status. No automatic eligibility, price, repair or condition changes. Known/suspected auctions
   stay excluded. An authorized reviewer needs explicit, current sale terms
   from a permitted original source and the exact matching price.
 
@@ -46,7 +50,8 @@ that may help the owner investigate one of the priority pending listings.
    unchanged auction eligibility; test denial for a viewer. Disable via
    `PI_EXA_SOURCE_RESEARCH=0` if necessary.
 
-Sources: [Exa Search API](https://exa.ai/docs/reference/search),
+Sources: [Exa Search API](https://exa.ai/docs/search/quickstart),
+[Exa Contents API](https://exa.ai/docs/contents/quickstart),
 [pricing](https://exa.ai/pricing/).
 
 ## Longer-term licensed MLS integration

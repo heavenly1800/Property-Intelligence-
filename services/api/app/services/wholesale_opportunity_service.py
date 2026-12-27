@@ -12,6 +12,7 @@ from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingScenarios, UnderwritingTerms, WholesaleUnderwritingInput
 from app.schemas.wholesale_strategy import ListingReference
 from app.services.wholesale_underwriting_service import analyze_wholesale
+from app.services.wholesale_screening_rehab import catalog_revision, load_screening_catalog
 
 SOURCE_NAME = "RentCast"
 SCENARIO_VALUES = {"conservative": "market_value_low", "central": "market_value_proxy", "optimistic": "market_value_high"}
@@ -140,7 +141,11 @@ def save_opportunity(data, organization_id, actor):
     else:
         raise HTTPException(404, "The selected property was not found in the cached market.")
 
-    rows, comps = wholesale_engine.analyze([raw], sales, data.assumptions, today=screened.astimezone().date())
+    repair_catalog = load_screening_catalog() if data.assumptions.auto_repair else None
+    if data.assumptions.auto_repair and data.assumptions.repair_catalog_revision != catalog_revision(repair_catalog):
+        raise HTTPException(409, "The repair-rate catalog has changed or this search predates the current repair estimate. Scan the cached market again before saving.")
+    rows, comps = wholesale_engine.analyze([raw], sales, data.assumptions,
+                                          today=screened.astimezone().date(), repair_catalog=repair_catalog)
     if not rows:
         raise HTTPException(409, "The property no longer qualifies for the selected market screen.")
     row = rows[0]

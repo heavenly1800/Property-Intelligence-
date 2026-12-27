@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { useWholesaleMarket, WholesaleViewToggle } from "../context/WholesaleMarketSession";
 import { RehabilitationControls, UnderwritingControls } from "./WholesaleUnderwritingControls";
-import WholesaleOptimization from "./WholesaleOptimization";
+import WholesaleOptimization, { RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyResults } from "./WholesaleStrategy";
 import WholesaleDueDiligence from "./WholesaleDueDiligence";
 import WholesalePhotoEvidence from "./WholesalePhotoEvidence";
@@ -17,7 +17,7 @@ import SellerNegotiationEvidence from "../components/property-detail/SellerNegot
 import { listingRepresentationLabel } from "./wholesaleConditionModel";
 import { applyPhotoRepairRange } from "./wholesalePhotoEvidenceModel";
 import { auctionStatus, type Exclusion } from "./wholesaleAcquisitionModel";
-import { initialDraft, initialMatchedDraft, matchingNegotiationPrice, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd, withScenarioSellerPrice } from "./wholesaleAnalysisModel";
+import { initialDraft, initialMatchedDraft, matchingNegotiationPrice, negotiatedProfitEstimate, negotiationProfitWindow, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd, withScenarioSellerPrice } from "./wholesaleAnalysisModel";
 import type { Comp, Deal, ScanResult, ScannerAssumptions, ScenarioName, UnderwritingDraft, UnderwritingOutcome, UnderwritingResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 import { buyerCostBreakdown, comparableAddressLink, comparableEvidenceFit, maxNegotiatedSellerPrice, scenarioMoneyRange,
   sellerPricesLinked, updateNegotiatedSellerPrice, validNegotiationRange } from "./wholesaleDealPresentationModel";
@@ -101,14 +101,14 @@ function CalculationBreakdown({ outcome }: { outcome: ContingencyOutcome }) {
   </>;
 }
 
-function MoneyMetric({ label, amount, range, pending = false, emphasized = false }: {
-  label: string; amount: number | null | undefined; range?: MoneyRange | null; pending?: boolean; emphasized?: boolean;
+function MoneyMetric({ label, amount, range, rangeLabel = "Estimated range", pending = false, emphasized = false }: {
+  label: string; amount: number | null | undefined; range?: MoneyRange | null; rangeLabel?: string; pending?: boolean; emphasized?: boolean;
 }) {
   return <div className={`negotiation-metric${emphasized ? " negotiation-metric-emphasized" : ""}`}>
     <span>{label}</span>
     <strong className={emphasized && amount != null && amount < 0 ? "wholesale-warning" : undefined}>{pending ? "Calculating…" : usd(amount)}</strong>
-    {range !== undefined && !pending && <small>{range ? (range.low === range.high ? `Estimated range: ${usd(range.low)} (same in all scenarios)` :
-      `Estimated range: ${usd(range.low)} – ${usd(range.high)}`) : "Full estimate range unavailable"}</small>}
+    {range !== undefined && !pending && <small>{range ? (range.low === range.high ? `${rangeLabel}: ${usd(range.low)}` :
+      `${rangeLabel}: ${usd(range.low)} – ${usd(range.high)}`) : "Full estimate range unavailable"}</small>}
   </div>;
 }
 
@@ -155,8 +155,7 @@ function RepairAssumptionDetails({ row, result, draft }: { row: Deal; result: Un
         <ul>{result.rehab.items.map((item, index) => <li key={index}>{item.category} · {usd(item.low)}–{usd(item.high)}</li>)}</ul>
         <p>Central itemized subtotal {usd(result.rehab.subtotals.central)} + repair-scope contingency {usd(result.rehab.contingencies.central)}.</p>
       </> : automatic ? <>
-        <p>Automatic screening allowance: {automatic.profile} · Effective {automatic.effective_date}.</p>
-        <p>{automatic.basis}</p>{automatic.bathroom_count_assumed && <p>Bathroom count was unavailable; one bath was assumed for screening.</p>}
+        <RepairSourceExplanation evidence={automatic} />
       </> : basis === "bundled_assumption" ? <p>Based on your repair budget of {usd(draft.rehab_allowance)}. We use a range of cautious, middle and more favorable estimates.</p> :
         <p>The current calculation has not returned a priced rehabilitation assumption.</p>}
     <p>These are estimates, not contractor quotes or an inspection. We cannot see hidden damage or areas without photos.</p>
@@ -205,7 +204,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
 }) {
   const [{ technicalView }] = useWholesaleMarket();
   const initial = useMemo(() => stored ? initialDraft(row, assumptions) : initialMatchedDraft(row, assumptions), [row, assumptions, stored]);
-  const matchPrice = matchingNegotiationPrice(row, assumptions);
+  const matchPrice = negotiatedProfitEstimate(row, assumptions)?.sellerRecommended ?? matchingNegotiationPrice(row, assumptions);
   const draft = notes?.draft ?? initial;
   const checked = notes?.checked ?? [];
   const title = useRef<HTMLHeadingElement>(null);
@@ -259,7 +258,12 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   const assumedDiscount = row.asking_price > 0 ? (1 - centralSeller / row.asking_price) * 100 : null;
   const atAsk = scenarioNames.every(name => (draft.scenarios[name].seller_price ?? draft.asking_price) === draft.asking_price);
   const usesMatchPrice = matchPrice != null && scenarioNames.every(name => draft.scenarios[name].seller_price === matchPrice);
-  const recommendation = validNegotiationRange(central?.negotiation_range) ? central.negotiation_range : null;
+  const profitWindow = draft.strategy?.mode === "listed_assignment" && draft.terms.assignment_fee == null && central && conservative
+    ? negotiationProfitWindow(draft.asking_price, draft.strategy.max_seller_discount_rate * 100, draft.terms.target_fee,
+      draft.terms.own_cost, conservative.buyer_ceiling, central.buyer_ceiling) : null;
+  const recommendation = profitWindow
+    ? { low: profitWindow.sellerLow, high: profitWindow.sellerHigh, recommended: profitWindow.sellerRecommended }
+    : validNegotiationRange(central?.negotiation_range) ? central.negotiation_range : null;
   const costs = buyerCostBreakdown(central, draft.terms.mode);
   const carryingCost = costs && costs.holding != null && costs.financing != null ? costs.holding + costs.financing : null;
   const quickFacts = [
@@ -296,7 +300,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           <strong className="negotiation-recommendation">{pending ? "Calculating…" : recommendation ? usd(recommendation.recommended) : "Not available"}</strong>
           <p className="negotiation-offer-range">{recommendation ? `Estimated offer range: ${usd(recommendation.low)} – ${usd(recommendation.high)}` :
             pending ? "Recalculating offer range…" : "No supported negotiation range for current assumptions."}</p>
-          <small>Based on your profit goal and the buyer’s target profit. Not an accepted offer or guaranteed value.</small>
+          <small>Based on your profit goal and the buyer’s target profit. We do not know what the seller will accept.</small>
           {recommendation && editable && <div className="wholesale-actions"><button type="button" className="wholesale-button"
             disabled={centralSeller === recommendation.recommended}
             onClick={() => setDraft(current => updateNegotiatedSellerPrice(current, recommendation.recommended))}>Use recommended starting price</button></div>}
@@ -310,17 +314,19 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       <NegotiatedPriceControl draft={draft} editable={editable} setDraft={setDraft} />
       {editable && <div className="wholesale-actions">
         {matchPrice != null && <button className="wholesale-button" type="button" disabled={usesMatchPrice}
-          onClick={() => setDraft(current => withScenarioSellerPrice(current, matchPrice))}>Use scanner match price in all scenarios ({usd(matchPrice)})</button>}
+          onClick={() => setDraft(current => withScenarioSellerPrice(current, matchPrice))}>Use suggested search offer ({usd(matchPrice)})</button>}
         <button className="wholesale-button" type="button" disabled={atAsk}
           onClick={() => setDraft(current => withScenarioSellerPrice(current, null))}>Compare at asking price in all scenarios</button>
       </div>}
       <div className="negotiation-financial-grid">
-        <MoneyMetric label="Your fee before expenses (assignment fee)" amount={central?.assignment_fee} range={scenarioMoneyRange(result, "assignment_fee")} pending={pending} emphasized />
-        <MoneyMetric label="Your estimated profit after expenses" amount={central?.net_wholesale_income} range={scenarioMoneyRange(result, "net_wholesale_income")} pending={pending} emphasized />
+        <MoneyMetric label="Your estimated profit after expenses" amount={central?.net_wholesale_income}
+          range={profitWindow ? {low:profitWindow.profitLow, high:profitWindow.profitHigh} : technicalView ? scenarioMoneyRange(result, "net_wholesale_income") : undefined}
+          rangeLabel={profitWindow ? "Profit across offer range" : "Estimated range"} pending={pending} emphasized />
+        {technicalView && <MoneyMetric label="Your fee before expenses (assignment fee)" amount={central?.assignment_fee} range={scenarioMoneyRange(result, "assignment_fee")} pending={pending} emphasized />}
         <MoneyMetric label="Buyer’s estimated profit after costs" amount={central?.investor_net_profit}
           range={scenarioMoneyRange(result, "investor_net_profit")} pending={pending} emphasized />
       </div>
-      <p>The range covers cautious, middle and more favorable estimates. Your fee is what the buyer pays you for transferring the contract. Your profit is what remains after your own expenses.</p>
+      <p>{profitWindow ? "Your profit range changes with the seller's accepted price, assuming the estimated home value and buyer price. Actual value and repair costs can change it." : "Your profit reflects the offer price being tested and the estimated home value."} Your profit is what remains after your own expenses.</p>
       {draft.terms.assignment_fee == null && <p className="scanner-muted">If you have not set your fee, we estimate it from the most the buyer could pay minus the seller price. A lower offer may increase your earnings while leaving the buyer’s profit unchanged. These are estimates, not promised earnings.</p>}
       {!atAsk && <details className="wholesale-details"><summary>Compare with the original asking price</summary>
         <p>Stored scan, not recalculated with later edits. Asking {usd(row.asking_price)} · Conservative signed net at buyer ceiling {usd(row.downside_net)} · Central signed net {usd(row.net_assignment_at_asking_proxy)}.</p>

@@ -15,14 +15,14 @@ import { marketDiscoveryPath } from "./marketDiscoveryModel";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
-import { OptimizationDetails } from "./WholesaleOptimization";
+import { OptimizationDetails, SimpleDealGuidance, RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
 import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, auctionStatus, isScreenableSale, eligibilityOptions, exclusionOptions,
   negotiationWithinPreference, strategyStatuses } from "./wholesaleAcquisitionModel";
 import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
-  optimizationMoney, optimizationShortfall, optimizationThreshold, preferredSellerPrice,
+  optimizationMoney, optimizationShortfall, optimizationThreshold, negotiatedProfitEstimate,
   isResearchPropertyType, providerPropertyTypes, safeListingLink, scanAssumptions, selectedComparables, selectedDeal, usd,
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, ProviderPropertyType, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
@@ -35,7 +35,7 @@ import { investmentStrategies } from "./investmentStrategyModel";
 import type { InvestmentStrategy, InvestmentInputs } from "./investmentStrategyModel";
 import "./WholesaleScanner.css";
 
-const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type">, string> = {
+const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type" | "repair_catalog_revision">, string> = {
   max_price: "Maximum asking price ($)", repair: "Repair budget you enter ($)", holding: "Buyer costs while owning or borrowing ($)",
   buy_rate: "Buyer closing costs (%)", resale_rate: "Costs to sell again (%)", investor_margin: "Buyer’s target profit (% of value)",
   own_cost: "Your own deal expenses ($, optional)", buyer_contingency_rate: "Buyer’s extra-cost buffer (% of other costs)", target_fee: "Your profit goal ($, optional)",
@@ -100,14 +100,14 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
   </section>;
 }
 
-function OpportunityCard({ row, result, exclusions, match, technical, children, reviewedCondition, onReviewCondition }: { row: Deal; result: ScanResult; exclusions: Exclusion[]; match: FinancialMatch; technical: boolean; children: ReactNode; reviewedCondition?: ReviewedCondition; onReviewCondition?: (value: ReviewedCondition | undefined) => void }) {
+function OpportunityCard({ row, result, assumptions, exclusions, match, technical, children, reviewedCondition, onReviewCondition }: { row: Deal; result: ScanResult; assumptions: ScannerAssumptions; exclusions: Exclusion[]; match: FinancialMatch; technical: boolean; children: ReactNode; reviewedCondition?: ReviewedCondition; onReviewCondition?: (value: ReviewedCondition | undefined) => void }) {
   const diagnostic = row.optimization;
   const acquisition = assessAcquisition(row, exclusions);
   const strategy = row.strategy_analysis?.central;
   const listed = strategy?.mode === "listed_assignment";
   const thresholds = diagnostic?.thresholds;
   const motivation = sellerMotivation(row);
-  const matchedSellerPrice = listed ? preferredSellerPrice(row.asking_price, strategy.max_seller_discount_pct) : null;
+  const estimate = negotiatedProfitEstimate(row, assumptions);
   const facts = [
     row.property_type,
     row.sqft != null ? row.sqft.toLocaleString() + " sq ft" : null,
@@ -135,6 +135,19 @@ function OpportunityCard({ row, result, exclusions, match, technical, children, 
       {technical && <p className="scanner-muted">{acquisition.financial}</p>}
       {listed && technical && <p className="scanner-muted">Listed assignment · last seen {strategy.reference_last_seen_on ?? "unavailable"} · {strategy.reference_status.replaceAll("_", " ")}</p>}
     </div>
+    <div className="scanner-profit-summary">
+      <span>Your estimated profit after expenses</span>
+      <strong>{estimate ? usd(estimate.profitEstimate) : listed ? "Not enough information" : usd(match.central)}</strong>
+      {estimate && <>
+        <p>Possible profit: <b>{usd(estimate.profitLow)} – {usd(estimate.profitHigh)}</b></p>
+        <p>Suggested offer: <b>{usd(estimate.sellerRecommended)}</b><br />
+          Offer range: {usd(estimate.sellerLow)} – {usd(estimate.sellerHigh)}</p>
+        <small>Based on the estimated home value and a price that leaves room for the buyer’s target profit. We don’t know what the seller will accept. Actual repairs, costs and resale price can change your profit.</small>
+      </>}
+      {!estimate && <small>{listed ? "Check the listing and deal assumptions for a supported offer range." : "Based on the asking price. No supported negotiated price range is available."}</small>}
+    </div>
+    {technical && <details><summary>Profit calculations at your largest allowed discount</summary>
+      <p>Lower-value estimate: {usd(match.conservative)} · Middle-value estimate: {usd(match.central)}</p></details>}
     <ListingPhotoAvailability row={row} />
     <div className="facts-card">
       <strong>{conditionLabel(row)}</strong>
@@ -155,21 +168,17 @@ function OpportunityCard({ row, result, exclusions, match, technical, children, 
       <div><span>Similar sold homes</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
         {row.comparable_evidence_score != null && ` · ${row.comparable_evidence_score}/100`}</strong></div>
     </div>
-    <div className="scanner-price-line"><div><span>{listed ? `Your cautious profit estimate (${strategy.max_seller_discount_pct}% off asking price)` : "Your cautious profit estimate"}</span>
-      <strong>{usd(match.conservative)}</strong></div>
-      <div><span>Your middle profit estimate</span><strong>{usd(match.central)}</strong></div></div>
-    {listed && <p className="scanner-muted">Estimated seller price {usd(matchedSellerPrice)} at the preferred discount. Estimated profit if the seller accepts this price. Confirm the price and condition; profit is not guaranteed.</p>}
     <p><strong>{motivation.signals.length ? "Signs the seller may negotiate" : "No clear signs the seller may negotiate"}</strong>{motivation.signals.length ? " · " + motivation.signals.map(signal => signal.label).join(" · ") : ""}</p>
-    {motivation.signals.length > 0 && <details open={technical}><summary>Why the seller might negotiate ({motivation.score}/100 evidence points)</summary>
+    {motivation.signals.length > 0 && <details open={technical}><summary>Why the seller might negotiate{technical ? ` (${motivation.score}/100 evidence points)` : ""}</summary>
       <ul>{motivation.signals.map(signal => <li key={signal.label}>{signal.label} · {signal.source} · {signal.observation}</li>)}</ul>
       <p className="scanner-muted">Points summarize listing evidence, not the seller's intent or probability of accepting a price.</p></details>}
     {listed && <details><summary>What if you pay the asking price?</summary>
-      <p>Conservative: {usd(row.downside_net)} · Central: {usd(row.net_assignment_at_asking_proxy)}</p></details>}
+      <p>Estimated profit at the asking price: {usd(row.net_assignment_at_asking_proxy)}.</p>{technical && <p>Lower-value estimate: {usd(row.downside_net)}</p>}</details>}
     {technical ? <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> :
       <details><summary>Estimated home value and offer price</summary>
         <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>}
     {row.rehab_scenarios && <p className="scanner-muted">{row.rehab_estimate_evidence ? "Estimated repair costs" : "Repair budget estimate"} · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
-    {row.rehab_estimate_evidence && <details><summary>Why this repair estimate?</summary><p>{row.rehab_estimate_evidence.profile} · {row.rehab_estimate_evidence.effective_date}</p><p>{row.rehab_estimate_evidence.basis}</p></details>}
+    {row.rehab_estimate_evidence && <details><summary>Why this repair estimate?</summary><RepairSourceExplanation evidence={row.rehab_estimate_evidence} technical={technical} /></details>}
     {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
     {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Not enough similar sales. Check the possible resale price before making an offer.</p>}
     <details open={technical}>
@@ -189,9 +198,11 @@ function OpportunityCard({ row, result, exclusions, match, technical, children, 
       {technical && <p><strong>At-ask central scenario: {diagnostic.classification}</strong> · Target {optimizationMoney(diagnostic.target)} · Shortfall {optimizationShortfall(diagnostic.criteria.net_income?.shortfall)}</p>}
       <details open={technical}>
         <summary>What could make this deal work?</summary>
-        <p>Projected net {optimizationMoney(diagnostic.criteria.net_income?.current)}. {diagnostic.next_action}</p>
-        <p className="scanner-muted">Resale evidence is provisional. Confirm condition and review listing flags before relying on any threshold.</p>
-        <OptimizationDetails diagnostic={diagnostic} />
+        {technical ? <>
+          <p>Projected net {optimizationMoney(diagnostic.criteria.net_income?.current)}. {diagnostic.next_action}</p>
+          <OptimizationDetails diagnostic={diagnostic} />
+        </> : <SimpleDealGuidance diagnostic={diagnostic} asking={row.asking_price} />}
+        <p className="scanner-muted">Check the home's condition, estimated resale price and sale terms before making an offer.</p>
       </details>
     </div>}
     <details open={technical}>
@@ -534,7 +545,7 @@ export default function WholesaleScanner() {
         <div className="scanner-section-heading"><h2 id="scanner-results">Matching deals</h2><span>{visible.length} of {matchingRows.length} qualifying shown</span></div>
         <div className="command-card" aria-label="Match criteria">
           <strong>{matchingRows.length} of {result.rows.length} screened listings match at least {minimumMatchPercent}%</strong>
-          <p className="scanner-muted">{lastAssumptions.target_fee > 0 ? `Your profit goal: ${usd(lastAssumptions.target_fee)}. Minimum cautious profit estimate: ${usd(lastAssumptions.target_fee * minimumMatchPercent / 100)}.` : "No profit goal set. Deals can qualify if both the cautious and middle estimates show a profit. Those deals show a 100% match."} Profit is not confirmed. If you change the deal cost settings, search saved listings again to update the estimates.</p>
+          <p className="scanner-muted">{lastAssumptions.target_fee > 0 ? `Your profit goal: ${usd(lastAssumptions.target_fee)}. Minimum profit needed to qualify: ${usd(lastAssumptions.target_fee * minimumMatchPercent / 100)}.` : "No profit goal set. Deals qualify only when the lower and middle home-value estimates both leave a profit. Those deals show a 100% match."} Profit is not confirmed. If you change the deal cost settings, search saved listings again to update the estimates.</p>
           <p className="scanner-muted">Excluded: {matchScreen.rejected.price} price bounds · {matchScreen.rejected.auction} auction/bid listings · {matchScreen.rejected.unverifiedSale} unverified sale methods · {matchScreen.rejected.terms} transaction/price restrictions · {matchScreen.rejected.evidence} insufficient financial evidence · {matchScreen.rejected.nonPositive} non-positive projected net · {matchScreen.rejected.belowTarget} below {minimumMatchPercent}% of target.</p>
         </div>
         <div className="scanner-filter-grid">
@@ -626,7 +637,7 @@ export default function WholesaleScanner() {
           <button type="button" className="wholesale-button" onClick={() => setMarket(current => ({ ...current, page: 0, acquisitionView: "all", filters: { ...defaultFilters, sort: "motivation" } }))}>Clear filters</button>
         </div>}
 
-        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result} exclusions={exclusions} match={matchScreen.matches.get(row)!} technical={technicalView} reviewedCondition={reviewedCondition(row)} onReviewCondition={row.property_id ? value => {
+        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result} assumptions={lastAssumptions} exclusions={exclusions} match={matchScreen.matches.get(row)!} technical={technicalView} reviewedCondition={reviewedCondition(row)} onReviewCondition={row.property_id ? value => {
             const id = row.property_id!;
             setMarket(current => ({ ...current, workspaces: { ...current.workspaces, [id]: { ...current.workspaces[id], reviewedCondition: value } } }));
           } : undefined}>

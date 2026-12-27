@@ -5,7 +5,7 @@ import { safeListingLink, usd, type Deal, type ScanResult } from "./wholesaleAna
 import { planExaPriorityResearch, type SaleReviewCandidate } from "./wholesaleMarketModel";
 
 export type ExaBudget = { enabled: boolean; cap: number; remaining: number | null };
-type SourceResult = { sources: { title: string; url: string }[]; verified: false; cap: number; remaining: number };
+type SourceResult = { sources: { title: string; url: string; repair_highlight?: {quote: string; published_date: string | null; status: "cached_unverified"} }[]; verified: false; cap: number; remaining: number };
 
 export function useExaBudget(isOwner: boolean, active: boolean) {
   const [budget, setBudget] = useState<ExaBudget | null>(null);
@@ -45,7 +45,7 @@ export function ExaPriorityResearch({ candidates, offset, market, exaBudget, onB
     if (!exaBudget?.enabled || running.current || !rows.length ||
         rows.length > Math.min(exaBudget.remaining ?? 0, 12)) return;
     const confirmed = window.confirm(
-      `Use up to ${rows.length} independent Exa source ${rows.length === 1 ? "search" : "searches"} for ${rows.length === 1 ? rows[0].address : "these priority listings"}? No RentCast credits. Results are source links only; listing eligibility will not change.`);
+      `Use up to ${rows.length} independent Exa source ${rows.length === 1 ? "search" : "searches"} for ${rows.length === 1 ? rows[0].address : "these priority listings"}? No RentCast credits. Results are links and possibly short cached repair-related listing claims. Listing eligibility and repair estimates will not change.`);
     if (!confirmed) return;
     running.current = true;
     setBusy(true); setStatus(`Checking 0 of ${rows.length} priority listings…`);
@@ -109,8 +109,12 @@ export function ExaPriorityResearch({ candidates, offset, market, exaBudget, onB
         </div>}
         {result?.error && <p role="alert" className="scanner-error">{result.error}</p>}
         {result?.state === "complete" && <div role="status">
-          <p className="scanner-muted">These are links to check, not confirmed facts. Check the address, full asking price, whether the listing is active and how it is being sold.</p>
-          {result.sources?.length ? <ul>{result.sources.map(item => <li key={item.url}><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> <small>({new URL(item.url).hostname})</small></li>)}</ul> : <p>No source links found. Sale method remains unverified.</p>}
+          <p className="scanner-muted">These are links and optional cached listing excerpts to check, not confirmed facts. Check the exact address, full asking price, active status, sale terms and condition independently. Cached claims can be old; repair estimates will not change automatically.</p>
+          {result.sources?.length ? <ul>{result.sources.map(item => <li key={item.url}><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> <small>({new URL(item.url).hostname})</small>{item.repair_highlight?.status === "cached_unverified" && typeof item.repair_highlight.quote === "string" && <div>
+            <small>Cached listing claim · unverified, may be stale{item.repair_highlight.published_date ? ` · Source publication date: ${item.repair_highlight.published_date}` : " · Date unavailable"}</small>
+            <blockquote>{item.repair_highlight.quote}</blockquote>
+            <small>Review the original listing and inspect the property. This excerpt is not a repair estimate or condition verification.</small>
+          </div>}</li>)}</ul> : <p>No source links found. Sale method remains unverified.</p>}
         </div>}
       </li>;
     })}</ol>

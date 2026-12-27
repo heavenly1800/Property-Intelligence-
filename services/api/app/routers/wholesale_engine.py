@@ -365,7 +365,7 @@ def research_inventory(listings, a):
     return sorted(rows, key=lambda row: (row["asking_price"], address_key(row["address"])))
 
 
-def analyze(listings, sales, a, *, today=None):
+def analyze(listings, sales, a, *, today=None, repair_catalog=None):
     if a.property_type in {"Land", "Apartment"}:
         return [], []
     today = today or date.today()
@@ -469,11 +469,16 @@ def analyze(listings, sales, a, *, today=None):
         if a.auto_repair:
             rehab_allowance, rehab_evidence = estimate_screening_rehab(
                 sqft, subject["bathrooms"], row["state"] or a.state, row["county"] or "",
+                listing=listing, catalog=repair_catalog, today=today,
             )
         apply_underwriting(row, rehab_allowance, terms, a.strategy, today=today)
         if a.auto_repair:
             row["rehab_estimate_basis"] = "automatic_screening_allowance"
             row["rehab_estimate_evidence"] = rehab_evidence
+            if rehab_evidence["scope_verification_required"]:
+                warning = "Listing-described repair scope not fully priced; obtain scope and contractor quotes"
+                row["listing_anomalies"].append(warning)
+                row["flags"] = "; ".join(filter(None, (row["flags"], warning)))
         rows.append(row)
 
         weights = valuation["weights"] or [None] * len(matches)

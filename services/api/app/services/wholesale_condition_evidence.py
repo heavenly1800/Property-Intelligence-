@@ -1,5 +1,6 @@
 """Conservative cached listing-claim condition tags. Never infer physical condition."""
 import re
+from app.services.wholesale_screening_rehab import repair_claims
 
 FIELDS = ("description", "listingDescription", "remarks")
 PATTERNS = {
@@ -31,6 +32,14 @@ def listing_condition_evidence(listing):
                 break
         if len(claims) >= 12:
             break
+    # Component-level actionable claims now also count as a listing-described
+    # repair indicator. This does not price them, verify condition, or turn
+    # seller marketing or optional redesign into a required repair.
+    specific, unpriced, _ = repair_claims(listing, {})
+    for item in [*specific, *unpriced]:
+        claim = {"kind":"repair", "source":item["source"], "observation":item["observation"]}
+        if claim not in claims and len(claims) < 12:
+            claims.append(claim)
     kinds = {claim["kind"] for claim in claims}
     status = "mixed" if len(kinds) == 2 else next(iter(kinds), "unknown")
     return {"status": status, "claims": claims, "basis": "listing_claims_only"}

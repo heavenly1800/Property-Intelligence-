@@ -34,6 +34,7 @@ class ScanAssumptions(BaseModel):
     max_price: Annotated[float, Field(gt=0, le=100_000_000)] = 200_000
     repair: Annotated[float, Field(ge=0, le=100_000_000)] = 35_000
     auto_repair: bool = False
+    repair_catalog_revision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
     holding: Annotated[float, Field(ge=0, le=100_000_000)] = 12_000
     buy_rate: Annotated[float, Field(ge=0, le=1)] = .02
     resale_rate: Annotated[float, Field(ge=0, lt=1)] = .07
