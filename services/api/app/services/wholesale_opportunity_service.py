@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.infrastructure.database.supabase import service_supabase
 from app.infrastructure.database.wholesale_opportunity_repository import WholesaleOpportunityRepository
 from app.routers import wholesale_engine
+from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingScenarios, UnderwritingTerms, WholesaleUnderwritingInput
 from app.schemas.wholesale_strategy import ListingReference
 from app.services.wholesale_underwriting_service import analyze_wholesale
@@ -16,18 +17,18 @@ SOURCE_NAME = "RentCast"
 SCENARIO_VALUES = {"conservative": "market_value_low", "central": "market_value_proxy", "optimistic": "market_value_high"}
 
 
-def market_requests(city, state):
-    common = {"city": city.strip(), "state": state.upper(), "propertyType": "Single Family", "limit": 500}
+def market_requests(city, state, property_type="Single Family"):
+    common = {"city": city.strip(), "state": state.upper(), "propertyType": property_type, "limit": 500}
     return (
         ("listings/sale", {**common, "status": "Active"}),
         ("properties", {**common, "saleDateRange": 180}),
     )
 
 
-def market_cache(city, state, *, include_payload=False, client=None):
+def market_cache(city, state, *, property_type="Single Family", include_payload=False, client=None):
     queries = {
         endpoint + "?" + urlencode(sorted(params.items())): endpoint
-        for endpoint, params in market_requests(city, state)
+        for endpoint, params in market_requests(city, state, property_type)
     }
     columns = "query,fetched,payload" if include_payload else "query,fetched"
     database = service_supabase if client is None else client
@@ -112,11 +113,15 @@ def cache_screen_time(data, entries):
 
 
 def save_opportunity(data, organization_id, actor):
+    if data.assumptions.property_type in RESEARCH_PROPERTY_TYPES:
+        raise HTTPException(422, "Research-only properties need manual intake and asset-specific analysis.")
     existing = WholesaleOpportunityRepository.find_scanner(organization_id, str(data.scanner_id))
     if existing:
         return {"property_id": existing["property_id"], "created": False, "has_analysis": True}
     try:
-        entries = market_cache(data.city, data.state, include_payload=True)
+        entries = market_cache(data.city, data.state, include_payload=True, **(
+            {"property_type": data.assumptions.property_type} if data.assumptions.property_type != "Single Family" else {}
+        ))
     except Exception:
         raise HTTPException(503, "The market cache is unavailable. Try saving again later.") from None
     listings = entries.get("listings/sale", {}).get("payload")

@@ -9,7 +9,7 @@ from app.core.settings import get_settings
 from app.infrastructure.database.property_media_analysis_repository import PropertyMediaAnalysisRepository
 from app.infrastructure.database.property_media_repository import PropertyMediaRepository
 from app.infrastructure.database.property_repository import PropertyRepository
-from app.infrastructure.database.supabase import supabase
+from app.services.property_media_service import PropertyMediaService
 from app.schemas.photo_analysis import PhotoConditionOutput
 from app.services.repair_cost_service import RepairCostService
 
@@ -39,12 +39,7 @@ Mention occlusion, image quality, and lack of physical inspection in limitations
         )
 
     async def analyze(self, media: dict) -> dict:
-        image = await asyncio.to_thread(
-            supabase.storage.from_("property-media").download,
-            media["storage_path"],
-        )
-        if not image:
-            raise HTTPException(502, "The stored image could not be retrieved from Property Intelligence storage.")
+        image, content_type = await asyncio.to_thread(PropertyMediaService.download_image, media)
         encoded = base64.b64encode(image).decode("ascii")
         try:
             response = await self.client.responses.parse(
@@ -53,7 +48,7 @@ Mention occlusion, image quality, and lack of physical inspection in limitations
                     "role": "user",
                     "content": [
                         {"type": "input_text", "text": self.PROMPT},
-                        {"type": "input_image", "image_url": f"data:{media['media_type']};base64,{encoded}", "detail": "high"},
+                        {"type": "input_image", "image_url": f"data:{content_type};base64,{encoded}", "detail": "high"},
                     ],
                 }],
                 text_format=PhotoConditionOutput,
@@ -78,17 +73,17 @@ class PropertyConditionAnalysisService:
     @classmethod
     async def analyze_media(cls, property_id: str, media_id: str, reanalyze: bool = False, analyzer=None):
         settings = get_settings()
-        if not settings.OPENAI_API_KEY and analyzer is None:
-            raise HTTPException(503, "OPENAI_API_KEY is not configured on the backend.")
-        media = PropertyMediaRepository.get(media_id)
+        media = PropertyMediaRepository.get(property_id, media_id)
         if not media or media.get("property_id") != property_id:
             raise HTTPException(404, "Photo was not found for this property.")
-        if not str(media.get("media_type", "")).startswith("image/"):
+        if media.get("media_type") not in PropertyMediaService.ALLOWED_TYPES:
             raise HTTPException(415, "Only stored image media can be analyzed.")
         existing = PropertyMediaAnalysisRepository.get(media_id)
-        if existing and not reanalyze:
+        if existing and existing.get("analyzed_at") and existing.get("review_status") != "analysis_failed" and not reanalyze:
             return existing
-        claimed = PropertyMediaRepository.begin_analysis(media_id)
+        if analyzer is None and (not settings.AI_ANALYSIS_ENABLED or not settings.OPENAI_API_KEY):
+            raise HTTPException(503, "Photo analysis is not enabled on the backend.")
+        claimed = PropertyMediaRepository.begin_analysis(property_id, media_id)
         if not claimed:
             raise HTTPException(409, "This photo is already being analyzed.")
 
@@ -121,11 +116,11 @@ class PropertyConditionAnalysisService:
                 "review_status": "pending_review",
                 "error_message": None,
             })
-            PropertyMediaRepository.update(media_id, {"analysis_status": "completed"})
+            PropertyMediaRepository.finish_analysis(property_id, media_id, "completed")
             await cls.aggregate(property_id)
             return record
         except HTTPException as error:
-            PropertyMediaRepository.update(media_id, {"analysis_status": "failed"})
+            PropertyMediaRepository.finish_analysis(property_id, media_id, "failed")
             PropertyMediaAnalysisRepository.upsert({
                 "media_id": media_id, "model_name": get_settings().OPENAI_VISION_MODEL,
                 "prompt_version": VisionAnalysisService.PROMPT_VERSION,
@@ -134,14 +129,14 @@ class PropertyConditionAnalysisService:
             })
             raise
         except Exception as error:
-            PropertyMediaRepository.update(media_id, {"analysis_status": "failed"})
+            PropertyMediaRepository.finish_analysis(property_id, media_id, "failed")
             PropertyMediaAnalysisRepository.upsert({
                 "media_id": media_id, "model_name": get_settings().OPENAI_VISION_MODEL,
                 "prompt_version": VisionAnalysisService.PROMPT_VERSION,
                 "cost_assumption_version": RepairCostService.VERSION,
                 "review_status": "analysis_failed", "error_message": "Invalid response or provider/storage failure.",
             })
-            raise HTTPException(502, f"Photo analysis failed safely: {error}") from error
+            raise HTTPException(502, "Photo analysis failed safely. Try again later.") from error
 
     @classmethod
     async def analyze_all(cls, property_id: str, reanalyze: bool = False):
