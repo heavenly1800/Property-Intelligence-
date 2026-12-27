@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { matchPath } from "react-router-dom";
 import {
-  analysisPath, analysisPattern, initialDraft, restoreMarketValues, scanAssumptions, scannerDefaults,
+  analysisPath, analysisPattern, initialDraft, initialMatchedDraft, matchingNegotiationPrice, withScenarioSellerPrice, preferredSellerPrice, restoreMarketValues, scanAssumptions, scannerDefaults,
   selectedComparables, selectedDeal, hypotheticalDraft, scenarioNames, optimizationShortfall, optimizationThreshold,
 } from "../src/pages/wholesaleAnalysisModel.ts";
 
@@ -86,4 +86,30 @@ test("automatic scanner rehab is carried into the detail model, not replaced by 
   assert.equal(draft.rehab_allowance, 42_500);
   assert.equal(draft.terms.target_fee, 0);
   assert.equal(assumptions.auto_repair, true);
+});
+
+test("matched detail opens at hypothetical negotiated floor and preserves original asking-price comparison", () => {
+  const inputs = scanAssumptions({ ...scannerDefaults, target_fee: 10_000 });
+  const engine = { mode: "listed_assignment", reference_asking_price: 120_000,
+    max_buyer_acquisition_price: 97_000, max_seller_discount_pct: 25, wholesaler_expenses: 1_500,
+    status: "Negotiation exceeding preferred discount limits" };
+  const row = { ...first, rehab_assumption: 42_500, strategy_analysis: {
+    conservative: engine, central: { ...engine, max_buyer_acquisition_price: 108_000 }
+  } };
+  assert.equal(preferredSellerPrice(120_000, 25), 90_000);
+  assert.equal(preferredSellerPrice(123_456.78, 25), 92_592.59);
+  assert.equal(matchingNegotiationPrice(row, inputs), 90_000);
+  const draft = initialMatchedDraft(row, inputs);
+  assert.equal(draft.asking_price, 120_000);
+  assert.equal(draft.rehab_allowance, 42_500);
+  assert.ok(Object.values(draft.scenarios).every(scenario => scenario.seller_price === 90_000));
+  const edited = { ...draft, scenarios: { ...draft.scenarios, central: { ...draft.scenarios.central, repair_override: 12345 } } };
+  const atAsk = withScenarioSellerPrice(edited, null);
+  assert.ok(Object.values(atAsk.scenarios).every(scenario => scenario.seller_price === null));
+  assert.equal(atAsk.scenarios.central.repair_override, 12345);
+  assert.equal(draft.scenarios.central.seller_price, 90_000);
+  assert.equal(matchingNegotiationPrice({ ...row, market_value_low: null }, inputs), null);
+  assert.equal(matchingNegotiationPrice(row, { ...inputs, target_fee: 12_000 }), null);
+  assert.equal(matchingNegotiationPrice(row, { ...inputs, own_cost: 2_000 }), null);
+  assert.equal(matchingNegotiationPrice(row, { ...inputs, strategy: { ...inputs.strategy, max_seller_discount_rate: .15 } }), null);
 });

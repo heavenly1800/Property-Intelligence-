@@ -1,4 +1,5 @@
-from app.infrastructure.database.supabase import supabase
+from app.core.auth import require_permission
+from app.infrastructure.database.supabase import request_supabase, supabase
 
 
 class PropertyMediaAnalysisRepository:
@@ -28,6 +29,16 @@ class PropertyMediaAnalysisRepository:
     def get_summary(cls, property_id: str):
         rows = supabase.table(cls.SUMMARY_TABLE).select("*").eq("property_id", property_id).execute().data
         return rows[0] if rows else None
+
+    @classmethod
+    def delete_summary(cls, property_id: str):
+        ctx = require_permission("analysis.manage")
+        return (
+            request_supabase().table(cls.SUMMARY_TABLE).delete()
+            .eq("organization_id", ctx.organization_id)
+            .eq("property_id", property_id)
+            .execute().data
+        )
 
     @classmethod
     def upsert_summary(cls, data: dict):

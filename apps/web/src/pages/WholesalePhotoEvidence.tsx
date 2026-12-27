@@ -1,0 +1,59 @@
+import { useCallback, useEffect, useState } from "react";
+import PropertyMediaGallery from "../components/property-detail/PropertyMediaGallery";
+import { getPropertyConditionSummary } from "../services/propertyMediaService";
+import type { PropertyConditionSummary } from "../types/propertyMedia";
+import { photoRepairRange, type PhotoRepairRange } from "./wholesalePhotoEvidenceModel";
+
+const money = (value: number) => value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+export default function WholesalePhotoEvidence({ propertyId, editable, applyEstimate }: {
+  propertyId: string;
+  editable: boolean;
+  applyEstimate: (range: PhotoRepairRange) => void;
+}) {
+  const [summary, setSummary] = useState<PropertyConditionSummary | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [applied, setApplied] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  const refresh = useCallback(() => {
+    let active = true;
+    setLoading(true); setError("");
+    void getPropertyConditionSummary(propertyId).then(
+      value => { if (active) { setSummary(value); setApplied(false); } },
+      failure => { if (active) { setSummary(null); setError(failure instanceof Error ? failure.message : "Condition summary unavailable."); } },
+    ).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [propertyId]);
+  useEffect(() => {
+    let cancel = refresh();
+    const update = () => { cancel(); cancel = refresh(); };
+    window.addEventListener("condition-analysis-updated", update);
+    return () => { cancel(); window.removeEventListener("condition-analysis-updated", update); };
+  }, [refresh]);
+
+  const range = photoRepairRange(summary);
+  return <section className="facts-card wholesale-details" aria-label="Photo evidence and rehab estimate">
+    <h2>Property photos &amp; visible rehab estimate</h2>
+    <p>Use your own permitted property photos. The estimate combines visible repair scope and regional labor/material assumptions, not a physical inspection or contractor quote.</p>
+    {loading ? <p role="status">Loading saved condition evidence…</p> : error ? <p role="alert" className="wholesale-warning">{error}</p> : !range || !summary ?
+      <p>No completed photo analysis with a usable repair range. The existing screening or manually entered allowance remains in effect.</p> : <>
+        <div className="wholesale-breakdown">
+          <section className="facts-card"><h3>Visible rehabilitation</h3><p>{money(range.low)}–{money(range.high)}</p>
+            <small>{summary.analyzed_photo_count} analyzed photo{summary.analyzed_photo_count === 1 ? "" : "s"} · {summary.regional_profile_name || "Regional fallback"}</small></section>
+          <section className="facts-card"><h3>Central estimate</h3><p>{money(range.central)}</p>
+            <small>Photo evidence only · {Math.round((summary.analysis_confidence || 0) * 100)}% reported confidence</small></section>
+        </div>
+        <p>Conservative {money(range.high)} · central {money(range.central)} · optimistic {money(range.low)}. Unseen repairs and inspections may substantially increase costs.</p>
+        {summary.required_inspection_items?.length > 0 && <details><summary>Inspection unknowns</summary><ul>{summary.required_inspection_items.map((item, i) => <li key={i}>{item.description}: {item.reason}</li>)}</ul></details>}
+        {summary.cost_limitations?.length > 0 && <details><summary>Regional estimate limitations</summary><ul>{summary.cost_limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></details>}
+        {editable && <button className="wholesale-button" type="button" onClick={() => { applyEstimate(range); setApplied(true); }}>Use visible repair range in underwriting</button>}
+        {applied && <p role="status">Photo repair allowances applied to the draft. Review revised profits and save underwriting if appropriate.</p>}
+      </>}
+    <details open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>{editable ? "Upload and analyze photos" : "View property photos"}</summary>
+      {open && <PropertyMediaGallery propertyId={propertyId} editable={editable} />}
+    </details>
+  </section>;
+}

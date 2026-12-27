@@ -23,12 +23,13 @@ type MarketSession = {
   workspaces: Record<string, WorkspaceNotes>;
   saved: Record<string, SaveOutcome>;
   resultsScroll: number | null;
+  technicalView: boolean;
 };
 
 const initial: MarketSession = {
   city: "Toledo", state: "OH", inputs: scannerDefaults, lastAssumptions: scanAssumptions(scannerDefaults),
-  result: null, budget: null, filters: { ...defaultFilters, sort: "potential" }, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
-  acquisitionView: "all", exclusions: defaultExclusions, minimumPrice: 0,
+  result: null, budget: null, filters: { ...defaultFilters, sort: "motivation" }, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
+  technicalView: false, acquisitionView: "all", exclusions: defaultExclusions, minimumPrice: 0,
 };
 
 const Context = createContext<[MarketSession, Dispatch<SetStateAction<MarketSession>>] | null>(null);
@@ -47,4 +48,18 @@ export function useWholesaleMarket() {
   const context = useContext(Context);
   if (!context) throw new Error("Wholesale market session is unavailable.");
   return context;
+}
+
+
+/** View preference belongs to the active signed-in organization, not its data. */
+export function WholesaleViewToggle() {
+  const [market, setMarket] = useWholesaleMarket();
+  const choose = (technicalView: boolean) => setMarket(current => ({ ...current, technicalView }));
+  return <div className="scanner-card-actions" role="group" aria-label="Workspace display mode">
+    <span>View</span>
+    <button type="button" aria-pressed={!market.technicalView} onClick={() => choose(false)}
+      className={!market.technicalView ? "scanner-primary" : "wholesale-button"}>Simple</button>
+    <button type="button" aria-pressed={market.technicalView} onClick={() => choose(true)}
+      className={market.technicalView ? "scanner-primary" : "wholesale-button"}>Technical</button>
+  </div>;
 }

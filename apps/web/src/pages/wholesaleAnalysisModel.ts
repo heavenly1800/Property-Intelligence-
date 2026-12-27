@@ -18,6 +18,7 @@ export type Deal = {
   bathrooms?: number | null;
   year_built?: number | null;
   sqft?: number;
+  lot_size?: number | null;
   days_on_market?: number | null;
   listing_source_url?: string | null;
   listing_contacts?: Array<{ role: string; name: string | null; phone: string | null; email: string | null }>;
@@ -71,7 +72,19 @@ export type Comp = {
   source_id?: string | null;
 };
 
+export const providerPropertyTypes = ["Single Family", "Condo", "Townhouse", "Manufactured", "Multi-Family", "Apartment", "Land"] as const;
+export type ProviderPropertyType = typeof providerPropertyTypes[number];
+export function isResearchPropertyType(value?: string) {
+  return value === "Land" || value === "Apartment";
+}
+export type ResearchListing = {
+  property_id: string; address: string; property_type: ProviderPropertyType;
+  city?: string | null; state?: string | null; asking_price: number; lot_size?: number | null;
+  sqft?: number | null; days_on_market?: number | null; listing_source_url?: string | null;
+  listing_search_url?: string | null; listing_last_seen_at?: string | null; research_only: true;
+};
 export type ScannerAssumptions = {
+  property_type?: ProviderPropertyType;
   max_price: number; repair: number; auto_repair?: boolean; holding: number; buy_rate: number;
   resale_rate: number; investor_margin: number; own_cost: number; target_fee: number;
   strategy?: WholesaleStrategy | null;
@@ -106,7 +119,7 @@ export const listedStrategyDefaults: WholesaleStrategy = {
 };
 
 export type ScanResult = {
-  rows: Deal[]; comparables: Comp[]; budget: Budget; screened: number; listing_count: number; sold_count: number;
+  rows: Deal[]; research_rows?: ResearchListing[]; property_type?: ProviderPropertyType; comparables: Comp[]; budget: Budget; screened: number; listing_count: number; sold_count: number;
   valuation_engine_version?: string; screened_at?: string; city?: string; state?: string;
   cache_freshness?: Record<string, string | null>;
   underwriting_inputs?: ScannerAssumptions;
@@ -376,6 +389,56 @@ export function initialDraft(row: Deal, inputs: ScannerAssumptions): Underwritin
     },
     repair_scope: null,
   };
+}
+
+export const minimumIncomeMatchPercent = 50;
+
+/** Same cent-rounded preferred negotiation floor used to rank scanner matches. */
+export function preferredSellerPrice(asking: number, discountPercent: number): number | null {
+  if (!Number.isFinite(asking) || asking < 1 || !Number.isFinite(discountPercent) ||
+      discountPercent < 0 || discountPercent > 100) return null;
+  return Math.max(1, Math.ceil(asking * (1 - discountPercent / 100) * 100 - 1e-8) / 100);
+}
+
+/** Carry the hypothetical seller price that qualified at discovery into a new
+ * draft only when both valuation bands support it. Never imply acceptance. */
+export function matchingNegotiationPrice(row: Deal, inputs: ScannerAssumptions): number | null {
+  const preference = inputs.strategy;
+  if (preference?.mode !== "listed_assignment" || !Number.isFinite(inputs.target_fee) || inputs.target_fee < 0 ||
+      row.market_value_proxy == null || row.market_value_low == null ||
+      !Number.isFinite(row.market_value_proxy) || row.market_value_proxy <= 0 ||
+      !Number.isFinite(row.market_value_low) || row.market_value_low <= 0 ||
+      !Number.isFinite(inputs.own_cost) || inputs.own_cost < 0) return null;
+  const floor = preferredSellerPrice(row.asking_price, preference.max_seller_discount_rate * 100);
+  if (floor == null) return null;
+  for (const band of ["conservative", "central"] as const) {
+    const strategy = row.strategy_analysis?.[band];
+    if (strategy?.mode !== "listed_assignment" ||
+        strategy.reference_asking_price !== row.asking_price ||
+        !Number.isFinite(strategy.max_seller_discount_pct) ||
+        Math.abs(strategy.max_seller_discount_pct - preference.max_seller_discount_rate * 100) > 1e-7 ||
+        strategy.wholesaler_expenses !== inputs.own_cost ||
+        strategy.max_buyer_acquisition_price == null || !Number.isFinite(strategy.max_buyer_acquisition_price) ||
+        strategy.status === "Mathematically impossible under selected strategy") return null;
+    const net = strategy.max_buyer_acquisition_price - floor - strategy.wholesaler_expenses;
+    if (net <= 0 || (band === "conservative" && inputs.target_fee > 0 &&
+        Math.floor(net / inputs.target_fee * 100 + 1e-9) < minimumIncomeMatchPercent)) return null;
+  }
+  return floor;
+}
+
+/** Change only the scenario seller prices. Never rewrite the recorded asking
+ * price or discard the user's other underwriting edits. Null means asking. */
+export function withScenarioSellerPrice(draft: UnderwritingDraft, price: number | null): UnderwritingDraft {
+  const scenarios = { ...draft.scenarios };
+  for (const band of scenarioNames) scenarios[band] = { ...scenarios[band], seller_price: price };
+  return { ...draft, scenarios };
+}
+
+export function initialMatchedDraft(row: Deal, inputs: ScannerAssumptions): UnderwritingDraft {
+  const draft = initialDraft(row, inputs);
+  const floor = matchingNegotiationPrice(row, inputs);
+  return floor == null ? draft : withScenarioSellerPrice(draft, floor);
 }
 
 export function restoreMarketValues(draft: UnderwritingDraft, row: Deal): UnderwritingDraft {

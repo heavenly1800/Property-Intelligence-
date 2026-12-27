@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Dashboard from "./pages/Dashboard";
+import BuyerDirectory from "./pages/BuyerDirectory";
 import DashboardLayout from "./components/layout/DashboardLayout";
 import WholesaleScanner from "./pages/WholesaleScanner";
 import SavedOpportunities from "./pages/SavedOpportunities";
@@ -51,6 +52,7 @@ export default function App() {
         <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
       <Route path="/wholesale-scanner/*" element={<ProtectedRoute><DashboardLayout fullBleed><WholesaleScanner /></DashboardLayout></ProtectedRoute>} />
       <Route path={savedOpportunitiesPath} element={<ProtectedRoute><DashboardLayout fullBleed><SavedOpportunities /></DashboardLayout></ProtectedRoute>} />
+      <Route path="/buyers" element={<ProtectedRoute><DashboardLayout fullBleed><BuyerDirectory /></DashboardLayout></ProtectedRoute>} />
       </Routes>
       </WholesaleMarketSession>
     </BrowserRouter>

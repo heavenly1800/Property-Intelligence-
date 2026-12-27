@@ -1,4 +1,6 @@
 import unittest
+from io import BytesIO
+from PIL import Image
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -34,9 +36,11 @@ class PhotoConditionAnalysisTest(unittest.IsolatedAsyncioTestCase):
         client = MagicMock()
         client.responses.parse = AsyncMock(return_value=SimpleNamespace(output_parsed=parsed))
         storage = MagicMock()
-        storage.from_.return_value.download.return_value = b"\xff\xd8\xffmock-image"
-        with patch("app.services.vision_analysis_service.supabase", SimpleNamespace(storage=storage)):
-            result = await VisionAnalysisService(client=client).analyze({"storage_path": "PROP-001/exterior.jpg", "media_type": "image/jpeg"})
+        photo = BytesIO()
+        Image.new("RGB", (8, 8), "white").save(photo, format="JPEG")
+        storage.from_.return_value.download.return_value = photo.getvalue()
+        with patch("app.services.property_media_service.service_supabase", SimpleNamespace(storage=storage)):
+            result = await VisionAnalysisService(client=client).analyze({"property_id": "PROP-001", "storage_path": "PROP-001/exterior.jpg", "media_type": "image/jpeg"})
         self.assertEqual(result["condition_rating"], "fair")
         call = client.responses.parse.call_args.kwargs
         self.assertEqual(call["text_format"], PhotoConditionOutput)
@@ -53,7 +57,7 @@ class PhotoConditionAnalysisTest(unittest.IsolatedAsyncioTestCase):
         with (
             patch("app.services.vision_analysis_service.PropertyMediaRepository.get", return_value=media),
             patch("app.services.vision_analysis_service.PropertyMediaRepository.begin_analysis", return_value=media),
-            patch("app.services.vision_analysis_service.PropertyMediaRepository.update"),
+            patch("app.services.vision_analysis_service.PropertyMediaRepository.finish_analysis"),
             patch("app.services.vision_analysis_service.PropertyMediaAnalysisRepository.get", return_value=None),
             patch("app.services.vision_analysis_service.PropertyMediaAnalysisRepository.upsert", side_effect=capture),
             patch("app.services.vision_analysis_service.PropertyRepository.get", return_value={"city": "Twentynine Palms", "zip_code": "92277"}),

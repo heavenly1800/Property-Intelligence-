@@ -6,7 +6,7 @@ from app.routers.wholesale_rentcast import fetch
 from app.core.auth import require_permission
 from app.infrastructure.database.supabase import service_supabase
 from app.infrastructure.database.wholesale_opportunity_repository import WholesaleOpportunityRepository
-from app.schemas.wholesale_opportunity import SaveOpportunityInput, ScanInput, UpdateOpportunityInput
+from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES, SaveOpportunityInput, ScanInput, UpdateOpportunityInput
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
 from app.services.repair_cost_service import RepairCostService
 from app.services.wholesale_opportunity_service import freshness, get_opportunity, market_cache, market_requests, save_opportunity, update_opportunity
@@ -101,7 +101,7 @@ def scan(data: ScanInput, request: Request):
     if ctx.role != "viewer":
         require_permission("analysis.manage")
     mod = engine()
-    listing_request, sales_request = market_requests(data.city, data.state)
+    listing_request, sales_request = market_requests(data.city, data.state, data.property_type)
 
     try:
         available = budget()
@@ -125,8 +125,9 @@ def scan(data: ScanInput, request: Request):
         raise HTTPException(502, 'Invalid cached records')
 
     rows, comps = mod.analyze(listings, sales, data)
+    research_rows = mod.research_inventory(listings, data) if data.property_type in RESEARCH_PROPERTY_TYPES else []
     try:
-        cache_freshness = freshness(market_cache(data.city, data.state, client=service_supabase))
+        cache_freshness = freshness(market_cache(data.city, data.state, client=service_supabase, property_type=data.property_type))
     except Exception:
         cache_freshness = {}
 
@@ -137,6 +138,8 @@ def scan(data: ScanInput, request: Request):
         'sold_count': len(sales),
         'screened': len(rows),
         'rows': rows,
+        'research_rows': research_rows,
+        'property_type': data.property_type,
         'comparables': comps,
         'budget': personal_budget(ctx),
         'requests_made': listing_requests + sold_requests,
@@ -144,7 +147,7 @@ def scan(data: ScanInput, request: Request):
         'cache_freshness': cache_freshness,
         'underwriting_inputs': data.model_dump(exclude={'city', 'state', 'allow_live'}),
         'valuation_engine_version': mod.VALUATION_ENGINE_VERSION,
-        'valuation_type': 'provisional market-value proxy; not verified ARV',
+        'valuation_type': 'research-only; no valuation or net income estimate' if data.property_type in RESEARCH_PROPERTY_TYPES else 'provisional market-value proxy; not verified ARV',
         'coverage': 'one Supabase cached page per endpoint'
     }
 
