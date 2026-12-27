@@ -16,6 +16,7 @@ from app.services.wholesale_exa_sources import ExaSourceInput, budget_status as 
 from app.services.wholesale_opportunity_service import freshness, get_opportunity, list_opportunity_summaries, market_cache, market_requests, save_opportunity, update_opportunity
 from app.services.wholesale_underwriting_service import analyze_wholesale
 from app.services.wholesale_cache_inventory import cache_inventory, cached_market
+from app.services.wholesale_listing_refresh import ListingRefreshInput
 from fastapi import APIRouter, HTTPException, Query, Request
 
 router = APIRouter(prefix='/wholesale-scanner', tags=['wholesale-scanner'])
@@ -319,3 +320,37 @@ def watchlist_snapshot(
         raise
     except Exception:
         raise HTTPException(503, "Cached listing snapshot unavailable. No live request was made.") from None
+
+
+def require_refresh_owner(request: Request):
+    from app.services.wholesale_listing_refresh import enabled
+    local_only(request)
+    ctx=require_permission("analysis.manage")
+    if ctx.role!="owner" or not ctx.organization_id:
+        raise HTTPException(403,"Paid listing refresh is limited to the organization owner.")
+    if not enabled():
+        raise HTTPException(403,"Paid listing refresh is not enabled. Cached checks remain available.")
+    return ctx
+
+
+@router.get('/listing-refresh-status')
+def listing_refresh_status(request: Request, city: Annotated[str, Query(min_length=1,max_length=100)],
+    state: Annotated[str, Query(pattern=r'^[A-Za-z]{2}$')],
+    property_type: Annotated[ProviderPropertyType, Query()]="Single Family"):
+    from app.services.wholesale_listing_refresh import preview
+    ctx=require_refresh_owner(request)
+    try:
+        return preview(service_supabase,city,state,property_type,budget(),live_allowance(ctx.user_id))
+    except HTTPException: raise
+    except Exception: raise HTTPException(503,"Refresh eligibility unavailable. No provider request sent.") from None
+
+
+@router.post('/listing-refresh')
+def listing_refresh(data: ListingRefreshInput,request: Request):
+    from app.services.wholesale_listing_refresh import preview,refresh
+    ctx=require_refresh_owner(request)
+    try:
+        status=preview(service_supabase,data.city,data.state,data.property_type,budget(),live_allowance(ctx.user_id))
+        return refresh(service_supabase,ctx,data,status)
+    except HTTPException: raise
+    except Exception: raise HTTPException(503,"Refresh unavailable. Check eligibility before attempting again.") from None
