@@ -84,7 +84,7 @@ export type FinancialMatch = {
   conservative: number;
   central: number;
 };
-type ScreenRejection = "price" | "auction" | "unverifiedSale" | "terms" | "evidence" | "nonPositive" | "belowTarget";
+type ScreenRejection = "price" | "auction" | "unavailable" | "unverifiedSale" | "terms" | "evidence" | "nonPositive" | "belowTarget";
 export type MatchScreen = {
   rows: Deal[];
   matches: Map<Deal, FinancialMatch>;
@@ -110,7 +110,7 @@ function evaluateFinancialScreen(
   purpose: "verified" | "verification_queue",
 ): MatchScreen {
   const matches = new Map<Deal, FinancialMatch>();
-  const rejected = { price: 0, auction: 0, unverifiedSale: 0, terms: 0, evidence: 0, nonPositive: 0, belowTarget: 0 };
+  const rejected = { price: 0, auction: 0, unavailable: 0, unverifiedSale: 0, terms: 0, evidence: 0, nonPositive: 0, belowTarget: 0 };
   for (const row of rows) {
     if (![minimum, maximum, row.asking_price].every(Number.isFinite) || minimum < 0 ||
       maximum <= 0 || minimum > maximum || row.asking_price < minimum || row.asking_price > maximum || row.asking_price <= 0) {
@@ -119,6 +119,7 @@ function evaluateFinancialScreen(
     }
     const saleMethod = auctionStatus(row);
     if (saleMethod === "auction") { rejected.auction++; continue; }
+    if (saleMethod === "unavailable") { rejected.unavailable++; continue; }
     if ((purpose === "verified" && !isScreenableSale(row)) ||
         (purpose === "verification_queue" && saleMethod !== "unverified")) { rejected.unverifiedSale++; continue; }
     const assessment = assessAcquisition(row, exclusions);
@@ -337,6 +338,7 @@ export function summarizeSaleCoverage(result: ScanResult) {
     likelyNonAuction: rows.filter(row => auctionStatus(row) === "likely_non_auction").length,
     unverified: rows.filter(row => auctionStatus(row) === "unverified").length,
     auction: rows.filter(row => auctionStatus(row) === "auction").length,
+    unavailable: rows.filter(row => auctionStatus(row) === "unavailable").length,
     valuationProxy: research ? 0 : result.rows.filter(row => row.market_value_proxy != null).length,
   };
 }

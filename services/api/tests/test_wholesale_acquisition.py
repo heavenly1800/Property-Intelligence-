@@ -168,6 +168,23 @@ class WholesaleAcquisitionTest(unittest.TestCase):
                 save.assert_not_called()
                 live.assert_not_called()
 
+    def test_save_rejects_known_unavailable_listing_without_provider_calls(self):
+        import json
+        from app.services.wholesale_listing_evidence import address_auction_key
+        key = address_auction_key(self.subject["formattedAddress"])
+        review = {key: {"status":"unavailable", "source":"https://example.test/removed", "observation":"Listing removed"}}
+        with patch.dict("os.environ", {"WHOLESALE_LISTING_AVAILABILITY_REVIEWS":json.dumps(review)}), \
+                patch.object(WholesaleOpportunityRepository, "find_scanner",return_value=None), \
+                patch.object(service,"market_cache",return_value=self.cache), \
+                patch.object(WholesaleOpportunityRepository,"save") as save, \
+                patch.object(wholesale_rentcast,"fetch") as fetch:
+            with self.assertRaises(HTTPException) as rejected:
+                service.save_opportunity(self.request(),"org-a","member-a")
+            self.assertEqual(rejected.exception.status_code,422)
+            self.assertIn("unavailable",rejected.exception.detail)
+            save.assert_not_called()
+            fetch.assert_not_called()
+
     def test_update_preserves_original_snapshot_and_detects_version_conflicts(self):
         row, _ = wholesale_engine.analyze([self.subject], self.cache["properties"]["payload"], self.request().assumptions)
         baseline = service.initial_underwriting(row[0], self.request().assumptions)
@@ -318,3 +335,18 @@ class WholesaleAcquisitionTest(unittest.TestCase):
             "FROM PUBLIC, anon, authenticated", "FOR SHARE", "opportunity.version = p_expected_version",
         ):
             self.assertIn(contract, sql)
+
+class AvailabilitySavedTest(unittest.TestCase):
+    def test_private_availability_applies_to_saved_summary_and_detail_without_mutation(self):
+        import json
+        record = {"address": "42 Fixture Ave, Example, OH 43611", "acquisition_evidence": {
+            "auction_screen": {"status": "likely_non_auction", "source": "named contact", "observation": "Likely regular sale"}}}
+        saved = {"market_snapshot": {"row": record}}
+        summary = {"property": {"address": record["address"]}, "listing_verification": record["acquisition_evidence"]}
+        review = {"42 fixture ave example oh 43611": {"status":"unavailable","source":"https://example.test/property","observation":"Listing removed"}}
+        with patch.dict("os.environ", {"WHOLESALE_LISTING_AVAILABILITY_REVIEWS": json.dumps(review)}), \
+                patch.object(WholesaleOpportunityRepository, "get", return_value=saved), \
+                patch.object(WholesaleOpportunityRepository, "list_summaries", return_value=[summary]):
+            self.assertEqual(service.get_opportunity("org", "id")["market_snapshot"]["row"]["acquisition_evidence"]["auction_screen"]["status"], "unavailable")
+            self.assertEqual(service.list_opportunity_summaries("org")[0]["listing_verification"]["auction_screen"]["status"], "unavailable")
+            self.assertEqual(record["acquisition_evidence"]["auction_screen"]["status"], "likely_non_auction")

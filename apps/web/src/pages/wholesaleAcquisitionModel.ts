@@ -23,7 +23,7 @@ export const acquisitionViews: Record<AcquisitionView, string> = {
   all: "All screened listings",
 };
 
-export type AuctionScreen = { status: "auction" | "unverified" | "non_auction_reported" | "likely_non_auction"; source: string | null; observation: string; checked_on?: string; expires_on?: string };
+export type AuctionScreen = { status: "auction" | "unavailable" | "unverified" | "non_auction_reported" | "likely_non_auction"; source: string | null; observation: string; checked_on?: string; expires_on?: string };
 export type AcquisitionEvidence = {
   auction_screen?: AuctionScreen;
   transactions: Array<{ kind: string; source: string; observation: string;
@@ -43,6 +43,7 @@ export function auctionStatus(row: { acquisition_evidence?: AcquisitionEvidence;
   if (e?.auction_screen?.status === "auction" || e?.transactions?.some(item =>
     ["auction", "sheriff", "tax"].includes(item.kind) && item.certainty !== "negated") ||
     /listing text: (?:auction|starting bid|minimum bid)/i.test([row.flags, ...(row.listing_anomalies ?? []), ...(e?.price_warnings ?? []).map(w => "listing text: " + w)].join("; "))) return "auction";
+  if (e?.auction_screen?.status === "unavailable" || /^(?:off[ -]?market|inactive|pending|under contract|contingent|withdrawn|expired|sold|closed|cancelled|canceled)$/i.test(e?.listing_status?.trim() ?? "")) return "unavailable";
   if (e?.auction_screen?.expires_on && new Date().toISOString().slice(0,10) > e.auction_screen.expires_on) return "unverified";
   if (e?.auction_screen?.status === "non_auction_reported") return "non_auction_reported";
   const restricted = new Set(["auction","foreclosure","pre_foreclosure","foreclosure_unspecified","reo","sheriff","tax","short_sale","fractional","non_assignable"]);
@@ -105,6 +106,9 @@ export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = 
   if (auctionStatus(row) === "auction") {
     eligibility = "Excluded by acquisition strategy";
     reasons.push("Auction or bidding terms are incompatible with this strategy.");
+  } else if (auctionStatus(row) === "unavailable") {
+    eligibility = "Excluded by acquisition strategy";
+    reasons.push("Listing is no longer confirmed available for sale.");
   } else if (conflicts) {
     eligibility = "Verification required";
     reasons.push("Transaction indicators conflict. Confirm the applicable terms with the listing representative.");

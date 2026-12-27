@@ -197,7 +197,7 @@ def find_sources(data, client=service_supabase):
         raise HTTPException(503, "Independent reservation failed. No request sent.") from None
     if type(reserved) is not int or not 1 <= reserved <= CAP:
         raise HTTPException(429, "Independent source search allowance unavailable or exhausted.")
-    query = f'Current real estate listing for "{address}" sale terms asking price auction starting bid broker official notice listing description property condition repair roof foundation HVAC'
+    query = f'Current real estate listing for "{address}" current listing status active off market listing removed sold pending sale terms asking price auction starting bid broker official notice listing description property condition repair roof foundation HVAC'
     request = Request("https://api.exa.ai/search",
         data=json.dumps({"query":query, "type":"lite", "numResults":8, "userLocation":"US", "contents":{"highlights":{"maxCharacters":1200}}}).encode(),
         headers={"x-api-key":api_key,"Content-Type":"application/json","Accept":"application/json"},method="POST")

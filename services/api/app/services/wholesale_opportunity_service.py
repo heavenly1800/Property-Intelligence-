@@ -12,6 +12,7 @@ from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingScenarios, UnderwritingTerms, WholesaleUnderwritingInput
 from app.schemas.wholesale_strategy import ListingReference
 from app.services.wholesale_underwriting_service import analyze_wholesale
+from app.services.wholesale_listing_evidence import address_auction_key, listing_availability
 from app.services.wholesale_screening_rehab import catalog_revision, load_screening_catalog
 
 SOURCE_NAME = "RentCast"
@@ -149,6 +150,8 @@ def save_opportunity(data, organization_id, actor):
     if not rows:
         raise HTTPException(409, "The property no longer qualifies for the selected market screen.")
     row = rows[0]
+    if row.get("acquisition_evidence", {}).get("auction_screen", {}).get("status") == "unavailable":
+        raise HTTPException(422, "This listing is unavailable for sale. Confirm that it was relisted before saving an opportunity.")
     if row.get("acquisition_evidence", {}).get("auction_screen", {}).get("status") not in {"non_auction_reported", "likely_non_auction"}:
         raise HTTPException(422, "Sale terms must support a reported or likely conventional listing before saving a new opportunity.")
     facts = imported_facts(row, raw, data)
@@ -174,10 +177,35 @@ def save_opportunity(data, organization_id, actor):
     })
 
 
+def current_availability_evidence(row, existing):
+    """Overlay current private review on returned snapshots without altering saved history."""
+    address = address_auction_key(row.get("address"))
+    split = address_auction_key(" ".join(str(row.get(field) or "") for field in ("address", "city", "state", "zip_code")))
+    review = listing_availability({}, address, split)
+    if not review:
+        return existing
+    reported = existing if isinstance(existing, dict) else {}
+    if (reported.get("auction_screen") or {}).get("status") == "auction":
+        return existing
+    return {**reported, "auction_screen": review}
+
+
+def list_opportunity_summaries(organization_id):
+    rows = WholesaleOpportunityRepository.list_summaries(organization_id)
+    return [{**row, "listing_verification": current_availability_evidence(
+        row.get("property") or {}, row.get("listing_verification"))} for row in rows]
+
+
 def get_opportunity(organization_id, property_id):
     row = WholesaleOpportunityRepository.get(organization_id, property_id)
     if row is None:
         raise HTTPException(404, "Saved wholesale opportunity was not found.")
+    market = row.get("market_snapshot")
+    if isinstance(market, dict) and isinstance(market.get("row"), dict):
+        saved = market["row"]
+        evidence = current_availability_evidence(saved, saved.get("acquisition_evidence"))
+        if evidence is not saved.get("acquisition_evidence"):
+            return {**row, "market_snapshot": {**market, "row": {**saved, "acquisition_evidence": evidence}}}
     return row
 
 

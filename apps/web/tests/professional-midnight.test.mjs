@@ -32,3 +32,11 @@ test('Combined listing card puts the real price and profit above optional analys
  assert.ok(form.indexOf('scanner-compact-search')<form.indexOf('scanner-search-controls'));
  assert.ok(form.indexOf('scanner-search-controls')<form.indexOf('New to wholesaling?'));
 });
+test("simple cards omit the buyer-price line and offer controls distinguish applied from clickable",()=>{
+ const scanner=fs.readFileSync(new URL('../src/pages/WholesaleScanner.tsx',import.meta.url),'utf8');
+ assert.match(scanner,/technical && buyerProfit && <small>At a buyer price/);
+ assert.match(scanner,/Check current listing/);
+ const analysis=fs.readFileSync(new URL('../src/pages/WholesalePropertyAnalysis.tsx',import.meta.url),'utf8');
+ assert.match(analysis,/Recommended price applied/);
+ assert.match(analysis,/className="scanner-primary"\s+onClick=\{\(\) => setDraft\(current => updateNegotiatedSellerPrice/);
+});

@@ -39,3 +39,12 @@ test("actual scanner has a read-only dropdown, disables live on unknown cache, r
   assert.match(scanner,/Partial cache — live search blocked/);
   assert.match(scanner,/setAllowLive\(false\); setError\(""\); setFormRevision/);
 });
+
+test("listing recency is informational and unknown or old records need checking", async()=>{
+  const {listingFreshness}=await import("../src/pages/wholesaleCacheInventory.ts");
+  const now=Date.parse("2026-12-27T12:00:00Z");
+  assert.equal(listingFreshness("2026-12-19T12:00:00Z",now).stale,true);
+  assert.equal(listingFreshness("2026-12-25T12:00:00Z",now).stale,false);
+  assert.equal(listingFreshness(null,now).stale,true);
+  assert.equal(listingFreshness("2027-01-01",now).stale,true);
+});

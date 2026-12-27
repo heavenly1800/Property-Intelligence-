@@ -165,7 +165,7 @@ test("strict match screening shows only positive conservative and central net, a
   assert.deepEqual(ids(rankByMatch(screened.rows, screened.matches)), ["good", "close"]);
   assert.equal(screened.matches.get(close).percent, 50);
   assert.equal(screened.matches.get(good).percent, 100);
-  assert.deepEqual(screened.rejected, { price: 1, auction: 0, unverifiedSale: 0, terms: 1, evidence: 1, nonPositive: 3, belowTarget: 1 });
+  assert.deepEqual(screened.rejected, { price: 1, auction: 0, unavailable: 0, unverifiedSale: 0, terms: 1, evidence: 1, nonPositive: 3, belowTarget: 1 });
   const noTarget = screenFinancialMatches([good, close, below, loss, zero], 0, 250000, 0);
   assert.deepEqual(ids(noTarget.rows), ["good", "close", "below"]);
   assert.equal(noTarget.matches.get(below).percent, 100);
@@ -273,7 +273,7 @@ test("an Akron-style cache reports actual screened properties even when no sale 
  const rows=Array.from({length:339},(_,i)=>({...deals[0],property_id:String(i),property_type:"Single Family",
   acquisition_evidence:{...deals[0].acquisition_evidence,auction_screen:undefined},market_value_proxy:i===338?null:180000}));
  const result={...snapshot,listing_count:500,screened:339,rows};
- assert.deepEqual(summarizeSaleCoverage(result),{analyzed:339,nonAuctionReported:0,likelyNonAuction:0,unverified:339,auction:0,valuationProxy:338});
+ assert.deepEqual(summarizeSaleCoverage(result),{analyzed:339,nonAuctionReported:0,likelyNonAuction:0,unverified:339,auction:0,unavailable:0,valuationProxy:338});
  assert.equal(screenFinancialMatches(rows,0,200000,10000).rows.length,0);
  assert.equal(summarizeSaleCoverage({...result,rows:[...rows,deals[0],deals[1]]}).nonAuctionReported,1);
  assert.equal(summarizeSaleCoverage({...result,rows:[...rows,deals[0],deals[1]]}).auction,1);
@@ -324,4 +324,14 @@ test("named conventional-sale candidates pass financial screening separately fro
   assert.equal(coverage.unverified,1);
   assert.equal(coverage.auction,1);
   assert.deepEqual(prioritizeSaleVerification([named,anonymous],0,200000,10000).priority.map(item=>item.row.property_id),["anonymous"]);
+});
+
+test("confirmed unavailable listing cannot pass financial or source-priority screen",()=>{
+  const good=deals[0];
+  const gone={...good,property_id:"gone",acquisition_evidence:{...good.acquisition_evidence,auction_screen:{status:"unavailable",source:"https://example.test",observation:"Listing removed"}}};
+  const out=screenFinancialMatches([good,gone],0,200000,10000,[]);
+  assert.equal(out.rejected.unavailable,1);
+  assert.deepEqual(ids(out.rows),["a"]);
+  assert.equal(prioritizeSaleVerification([good,gone],0,200000,10000,[]).priority.length,0);
+  assert.equal(summarizeSaleCoverage({...snapshot,rows:[good,gone]}).unavailable,1);
 });

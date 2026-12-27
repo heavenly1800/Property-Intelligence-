@@ -254,3 +254,5 @@
   .pi-shell .pi-content .wholesale-workspace .scanner-value-row { grid-template-columns:minmax(0,1fr); }
   .pi-shell .pi-content .wholesale-workspace .scanner-value-row > div + div { border-left:0; padding-left:0; }
 }
+
+.pi-shell .pi-content .wholesale-workspace .recommended-price-applied { display:inline-flex; align-items:center; padding:9px 12px; color:var(--pi-teal); border-color:var(--pi-border); cursor:default; }

@@ -66,7 +66,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
   if (!isScreenableSale(market.row)) return <main className="acquisition-workspace wholesale-workspace">
     <Link to={savedOpportunitiesPath}>Saved Opportunities</Link>
     <h1>Saved deal: check sale type</h1><p>{market.row.address}</p>
-    <p role="alert">{auctionStatus(market.row) === "auction" ? "This auction or bid listing cannot qualify." : "The saved listing does not confirm whether this is a regular sale."} The original record and underwriting history are preserved, but are not presented as a qualifying deal.</p>
+    <p role="alert">{auctionStatus(market.row) === "auction" ? "This auction or bid listing cannot qualify." : auctionStatus(market.row) === "unavailable" ? "The listing is no longer available for sale." : "The saved listing does not confirm whether this is a regular sale."} The original record and underwriting history are preserved, but are not presented as a qualifying deal.</p>
   </main>;
   const changed = JSON.stringify(notes.draft) !== JSON.stringify(record.current_underwriting.assumptions)
     || JSON.stringify(notes.checked) !== JSON.stringify(record.checklist);

@@ -35,7 +35,7 @@ import { investmentStrategies } from "./investmentStrategyModel";
 import type { InvestmentStrategy, InvestmentInputs } from "./investmentStrategyModel";
 import { maximumSearchPrice, prepareSearch, rememberSearch, validSearchBounds, validSearchLocation } from "./wholesaleSearchHistory";
 import type { RecentSearch } from "./wholesaleSearchHistory";
-import { cacheDate, completeCache, findCachedMarket, liveCacheAllowed, validCacheInventory } from "./wholesaleCacheInventory";
+import { cacheDate, completeCache, findCachedMarket, liveCacheAllowed, validCacheInventory, listingFreshness } from "./wholesaleCacheInventory";
 import type { CachedMarket } from "./wholesaleCacheInventory";
 import "./WholesaleScanner.css";
 
@@ -100,7 +100,7 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
       <span>Listings last saved · {freshnessDate(result.cache_freshness?.["listings/sale"])}</span>
       {!research && <span>Sales data last saved · {freshnessDate(result.cache_freshness?.properties)}</span>}
     </div>
-    <p className="scanner-muted">{research ? "Listing inventory for research only; no financial model." : "Results use available listings and sale records. All financial estimates need checking."}</p>
+    <p className="scanner-muted">{research ? "Listing inventory for research only; no financial model." : "Saved listings are a snapshot, not a live for-sale feed. Verify current availability, asking price and financial estimates before pursuing a deal."}</p>
   </section>;
 }
 
@@ -113,6 +113,8 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
   const motivation = sellerMotivation(row);
   const estimate = negotiatedProfitEstimate(row, assumptions);
   const buyerProfit = screeningBuyerProfitRange(row, estimate?.buyerPrice);
+  const freshness = listingFreshness(row.listing_last_seen_at);
+  const listingLink = safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url);
   const facts = [
     row.property_type,
     row.sqft != null ? row.sqft.toLocaleString() + " sq ft" : null,
@@ -141,6 +143,7 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
           <div className="scanner-asking-price"><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
         </div>
       </div>
+      <p className={freshness.stale ? "wholesale-warning" : "scanner-muted"}>{freshness.label} · {freshness.stale ? "May be out of date. Verify it is still for sale." : "Cached status; current availability not confirmed."}{listingLink && <> · <a href={listingLink} target="_blank" rel="noreferrer">Check current listing</a></>}</p>
       <p className="scanner-muted"><strong>Listed by:</strong> {plainDealLabel(listingRepresentationLabel(row))}</p>
       <p><strong>{plainDealLabel(acquisition.readiness)}</strong> · {plainDealLabel(acquisition.eligibility)}</p>
       {technical && <p className="scanner-muted">{acquisition.financial}</p>}
@@ -154,7 +157,7 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
     <div className="scanner-value-row">
       <div><span>Estimated value after repairs</span><strong>{usd(row.market_value_proxy)}</strong><small>Not verified</small></div>
       <div><span>Buyer’s estimated profit range</span><strong>{buyerProfit ? usd(buyerProfit.low) + " – " + usd(buyerProfit.high) : "Not available"}</strong>
-        {buyerProfit && <small>At a buyer price of {usd(buyerProfit.buyer_price)}</small>}</div>
+        {technical && buyerProfit && <small>At a buyer price of {usd(buyerProfit.buyer_price)}</small>}</div>
     </div>
     {buyerProfit && buyerProfit.low < 0 && <p className="wholesale-warning">The buyer could lose money if repairs cost more or the home sells for less.</p>}
     {estimate && <div className="scanner-value-row scanner-offer-row">
@@ -392,7 +395,7 @@ export default function WholesaleScanner() {
       <Link to={scannerPath}>Return to market scanner</Link>
     </main>;
     if (!isScreenableSale(row)) return <main className="acquisition-workspace">
-      <h1>Listing not eligible for analysis</h1><p>{auctionStatus(row) === "auction" ? "Auction or bid-based listing excluded." : "Non-auction sale terms have not been established."}</p>
+      <h1>Listing not eligible for analysis</h1><p>{auctionStatus(row) === "auction" ? "Auction or bid-based listing excluded." : auctionStatus(row) === "unavailable" ? "Listing is off market or unavailable. Confirm it is listed for sale again." : "Non-auction sale terms have not been established."}</p>
       <Link to={scannerPath}>Return to market scanner</Link>
     </main>;
     const id = row.property_id;
@@ -408,6 +411,7 @@ export default function WholesaleScanner() {
   const matchingRows = matchScreen.rows;
   const marketListings = researchResult ? (result?.research_rows ?? []) : (result?.rows ?? []);
   const auctionExcluded = marketListings.filter(row => auctionStatus(row) === "auction");
+  const availabilityExcluded = marketListings.filter(row => auctionStatus(row) === "unavailable");
   const pendingSaleTerms = marketListings.filter(row => auctionStatus(row) === "unverified");
   const likelySales = marketListings.filter(row => auctionStatus(row) === "likely_non_auction");
   const verifiedResearch = (result?.research_rows ?? []).filter(isScreenableSale);
@@ -500,10 +504,10 @@ export default function WholesaleScanner() {
           </div>
           {validLocation && cacheInventory !== null && <p role="status" className="scanner-muted">
             {cachedMarket ? <>
-              <strong>{partialCache ? "Partial cache — live search blocked." : "Already cached — no live search needed."}</strong>{" "}
+              <strong>{partialCache ? "Partial cache — live search blocked." : "Already cached — search without credits."}</strong>{" "}
               Listings: {cachedMarket.listing_cached ? "stored " + cacheDate(cachedMarket.listing_fetched) : "missing"}.
               Sale records: {cachedMarket.sales_cached ? " stored " + cacheDate(cachedMarket.sales_fetched) : " missing"}.
-              {partialCache ? " Both pages are needed to evaluate this market; choose a complete cached market instead." : " Search the stored listings without using credits."}
+              {partialCache ? " Both pages are needed to evaluate this market; choose a complete cached market instead." : " Search the stored listings without using credits. This does not update availability."}
             </> : <>No stored listing or sale-record page for this exact city, state and property type. A live search is possible only if allowed and explicitly confirmed.</>}
           </p>}
           {!validPriceBounds && inputs.max_price !== 0 && <p role="alert" className="scanner-error">Enter a maximum price from $1 to $100,000,000 and at least as high as the minimum price.</p>}
@@ -584,10 +588,11 @@ export default function WholesaleScanner() {
       <p className="command-card" role="status">{validLocation ? <>Prepared market: {city}, {state.toUpperCase()}.</> : <>New search is blank.</>} The results below still belong to {result.city}, {result.state}; run a new market search when ready.</p>}
     {result ? <>
       <MarketSummary result={result} budget={budget} technical={technicalView} />
-      <section className="command-card" aria-label="Auction eligibility">
-        <strong>Auction eligibility check</strong>
-        <p>{auctionExcluded.length} auction or suspected bid listings excluded · {likelySales.length} likely regular sales · {pendingSaleTerms.length} held for missing sale evidence.</p>
-        <p className="scanner-muted">If a listing names an agent, real estate company or owner and has no auction, foreclosure or price warnings, it may be a regular sale. Check the sale type and full price before making an offer.</p>
+      <section className="command-card" aria-label="Listing availability and sale type">
+        <strong>Listing availability and sale type</strong>
+        <p>{auctionExcluded.length} auction or suspected bid listings excluded · {availabilityExcluded.length} unavailable listings excluded · {likelySales.length} likely regular sales · {pendingSaleTerms.length} held for missing sale evidence.</p>
+        <p className="scanner-muted">If a listing names an agent, real estate company or owner and has no auction, foreclosure or price warnings, it may be a regular sale. Check the current listing status, sale type and full price before making an offer.</p>
+        {availabilityExcluded.length > 0 && <details><summary>Unavailable listings excluded ({availabilityExcluded.length})</summary><ul>{availabilityExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "No longer available for sale."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
         {auctionExcluded.length > 0 && <details><summary>Excluded auction evidence ({auctionExcluded.length})</summary><ul>{auctionExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "Auction or bidding terms reported."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
         {!researchResult && pendingSaleTerms.length > 0 && <>
           <p role="status"><strong>{saleReviewQueue.priority.length} priority checks</strong> of {pendingSaleTerms.length} listings awaiting sale terms. These would pass the current financial and transaction screen <em>if</em> the cached advertised amount is confirmed as a genuine asking price.</p>
@@ -633,7 +638,7 @@ export default function WholesaleScanner() {
         <div className="command-card" aria-label="Match criteria">
           <strong>{matchingRows.length} of {result.rows.length} screened listings match at least {minimumMatchPercent}%</strong>
           <p className="scanner-muted">{lastAssumptions.target_fee > 0 ? `Your profit goal: ${usd(lastAssumptions.target_fee)}. Minimum profit needed to qualify: ${usd(lastAssumptions.target_fee * minimumMatchPercent / 100)}.` : "No profit goal set. Deals qualify only when the lower and middle home-value estimates both leave a profit. Those deals show a 100% match."} Profit is not confirmed. If you change the deal cost settings, search saved listings again to update the estimates.</p>
-          <p className="scanner-muted">Excluded: {matchScreen.rejected.price} price bounds · {matchScreen.rejected.auction} auction/bid listings · {matchScreen.rejected.unverifiedSale} unverified sale methods · {matchScreen.rejected.terms} transaction/price restrictions · {matchScreen.rejected.evidence} insufficient financial evidence · {matchScreen.rejected.nonPositive} non-positive projected net · {matchScreen.rejected.belowTarget} below {minimumMatchPercent}% of target.</p>
+          <p className="scanner-muted">Excluded: {matchScreen.rejected.price} price bounds · {matchScreen.rejected.auction} auction/bid listings · {matchScreen.rejected.unavailable} unavailable listings · {matchScreen.rejected.unverifiedSale} unverified sale methods · {matchScreen.rejected.terms} transaction/price restrictions · {matchScreen.rejected.evidence} insufficient financial evidence · {matchScreen.rejected.nonPositive} non-positive projected net · {matchScreen.rejected.belowTarget} below {minimumMatchPercent}% of target.</p>
         </div>
         <div className="scanner-filter-grid">
           <label className="wholesale-field"><span>Listing condition</span><select value={filters.condition ?? "all"} onChange={event => filter("condition", event.target.value as ConditionFilter)}>

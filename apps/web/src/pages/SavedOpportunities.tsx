@@ -21,7 +21,7 @@ function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
   const status = auctionStatus({acquisition_evidence: row.listing_verification ?? undefined, listing_anomalies: row.listing_anomalies ?? undefined});
   if (status !== "non_auction_reported" && status !== "likely_non_auction") return <article className="command-card scanner-card">
     <h2>{row.property.address ?? "Address unavailable"}</h2>
-    <p>{status === "auction" ? "Auction excluded" : "On hold: sale type not confirmed"} · Preserved historical record</p>
+    <p>{status === "auction" ? "Auction excluded" : status === "unavailable" ? "On hold: listing unavailable" : "On hold: sale type not confirmed"} · Preserved historical record</p>
     <Link to={savedAnalysisPath(row.property_id)}>Check saved deal</Link>
   </article>;
   const stage = row.property.workflow_stage;

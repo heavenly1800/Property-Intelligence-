@@ -31,3 +31,11 @@ export function cacheDate(value: string | null): string {
   const date = new Date(value);
   return Number.isFinite(date.valueOf()) ? date.toISOString().slice(0,10) : "date unknown";
 }
+
+/** Age is a prompt to verify the current listing, never evidence of availability. */
+export function listingFreshness(value: string | null | undefined, now = Date.now()) {
+  const date = value ? new Date(value) : null;
+  if (!date || !Number.isFinite(date.valueOf()) || date.valueOf() > now) return { label: "Last seen: unknown", stale: true };
+  const days = Math.floor((now - date.valueOf()) / 86400000);
+  return { label: "Last seen by RentCast: " + date.toISOString().slice(0, 10), stale: days >= 7 };
+}
