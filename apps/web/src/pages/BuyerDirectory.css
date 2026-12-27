@@ -1,0 +1,9 @@
+.buyer-directory > .command-card { margin-top: 14px; }
+.buyer-directory-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; margin-block: 14px; }
+.buyer-directory-wide { grid-column: 1 / -1; }
+.buyer-directory-form fieldset { padding: 12px; border: 1px solid var(--scanner-border); border-radius: 8px; min-width: 0; }
+.buyer-directory-checkbox { display: flex; gap: 9px; align-items: center; padding-block: 5px; }
+.buyer-directory-checkbox input { flex: 0 0 auto; }
+.buyer-directory-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 9px; }
+.buyer-directory-contact { overflow-wrap: anywhere; }
+.buyer-directory-form textarea { min-height: 70px; width: 100%; }

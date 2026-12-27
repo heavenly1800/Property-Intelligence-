@@ -1,9 +1,11 @@
 import type { Deal, ScanResult, ScenarioName } from "./wholesaleAnalysisModel.ts";
+import { minimumIncomeMatchPercent, preferredSellerPrice } from "./wholesaleAnalysisModel.ts";
 import { assessAcquisition, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
 import type { Exclusion } from "./wholesaleAcquisitionModel.ts";
 
 export const marketSorts = {
   ranked: "Risk-adjusted rank",
+  motivation: "Seller negotiation signals (evidence only)",
   potential: "Conservative net at preferred negotiation terms",
   downside: "Conservative net income",
   central: "Central net income",
@@ -64,11 +66,11 @@ export function preferredNegotiationNet(row: Deal, band: ScenarioName): number |
   const cost = strategy.wholesaler_expenses;
   if (value == null || row.market_value_proxy == null || ![value, price, discount, cost].every(Number.isFinite)
     || value < 0 || price <= 0 || discount < 0 || discount > 100 || cost < 0) return null;
-  const sellerFloor = Math.max(1, Math.ceil(price * (1 - discount / 100) * 100 - 1e-8) / 100);
-  return value - sellerFloor - cost;
+  const sellerFloor = preferredSellerPrice(price, discount);
+  return sellerFloor == null || price !== row.asking_price ? null : value - sellerFloor - cost;
 }
 
-export const minimumMatchPercent = 80;
+export const minimumMatchPercent = minimumIncomeMatchPercent;
 export type FinancialMatch = {
   percent: number;
   conservative: number;
@@ -104,16 +106,19 @@ export function screenFinancialMatches(
     const invalidPrice = Boolean(row.acquisition_evidence?.price_warnings.length ||
       row.listing_anomalies?.some(flag => flag.startsWith("extreme asking price")));
     if (assessment.view === "excluded" || restrictiveTerms || invalidPrice ||
-        row.strategy_analysis?.conservative?.mode === "listed_assignment" &&
-        row.strategy_analysis.conservative.status === impossible) {
+        [row.strategy_analysis?.conservative, row.strategy_analysis?.central].some(strategy =>
+          strategy?.mode === "listed_assignment" && strategy.status === impossible)) {
       rejected.terms++;
       continue;
     }
     const listed = strategyMode === "listed_assignment" || row.strategy_analysis?.central?.mode === "listed_assignment";
     if (!Number.isFinite(target) || target < 0 || row.market_value_proxy == null ||
       !Number.isFinite(row.market_value_proxy) || row.market_value_proxy <= 0 ||
-      (listed && (row.strategy_analysis?.conservative?.mode !== "listed_assignment" ||
-        row.strategy_analysis?.central?.mode !== "listed_assignment"))) {
+      (listed && (row.market_value_low == null || !Number.isFinite(row.market_value_low) || row.market_value_low <= 0 ||
+        row.strategy_analysis?.conservative?.mode !== "listed_assignment" ||
+        row.strategy_analysis?.central?.mode !== "listed_assignment" ||
+        row.strategy_analysis.conservative.max_seller_discount_pct !== row.strategy_analysis.central.max_seller_discount_pct ||
+        row.strategy_analysis.conservative.wholesaler_expenses !== row.strategy_analysis.central.wholesaler_expenses))) {
       rejected.evidence++;
       continue;
     }
@@ -144,6 +149,28 @@ export function screenFinancialMatches(
 export function rankByMatch(rows: Deal[], matches: Map<Deal, FinancialMatch>) {
   return [...rows].filter(row => matches.has(row)).sort((a, b) =>
     matches.get(b)!.percent - matches.get(a)!.percent);
+}
+
+export type MotivationSignal = { label: string; source: string; observation: string; weight: number };
+
+/** Rank deduplicated, attributed listing evidence only. This is not a
+ * probability or a claim about a seller's intentions or circumstances. */
+export function sellerMotivation(row: Deal): { score: number; signals: MotivationSignal[] } {
+  const items = row.acquisition_evidence?.indicators ?? [];
+  const evidence = (kind: string, source: string) => items.find(item =>
+    item.kind === kind && item.source === source && !!item.observation?.trim());
+  const signals: MotivationSignal[] = [];
+  const add = (item: (typeof items)[number] | undefined, label: string, weight: number) => {
+    if (item) signals.push({ label, source: item.source, observation: item.observation, weight });
+  };
+  const priceReduction = evidence("price_reduction", "listing price history");
+  if (priceReduction) add(priceReduction, "Recorded price reduction", 40);
+  else add(evidence("price_reduction_claim", "listing remarks"), "Price reduction claimed", 20);
+  const offerLanguage = evidence("offers_requested", "listing remarks") ?? evidence("motivated_seller", "listing remarks");
+  add(offerLanguage, "Listing requests offers or describes motivation", 25);
+  add(evidence("market_exposure", "days on market"), "Extended market exposure", 20);
+  add(evidence("back_on_market", "listing remarks"), "Back on market claim", 15);
+  return { score: signals.reduce((sum, item) => sum + item.weight, 0), signals };
 }
 
 function compareNumber(left: number | null | undefined, right: number | null | undefined, descending: boolean) {
@@ -207,6 +234,8 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters, exclus
   const sort = filters.sort;
   return filtered.sort((a, b) => {
     if (sort === "address") return a.address.localeCompare(b.address, "en", { numeric: true, sensitivity: "base" });
+    if (sort === "motivation") return compareNumber(sellerMotivation(a).score, sellerMotivation(b).score, true)
+      || compareNumber(preferredNegotiationNet(a, "conservative"), preferredNegotiationNet(b, "conservative"), true);
     if (sort === "potential") return compareNumber(preferredNegotiationNet(a, "conservative"), preferredNegotiationNet(b, "conservative"), true);
     if (sort === "risk") return Number(reviewFlag(b)) - Number(reviewFlag(a));
     if (sort === "shortfall" || sort === "flexibility" || sort === "optimization_discount" || sort === "negotiation" || sort === "preferenceGap") {

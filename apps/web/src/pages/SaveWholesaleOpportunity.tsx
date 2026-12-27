@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import { crmPropertyPath, savedAnalysisPath } from "./wholesaleAnalysisModel";
+import { crmPropertyPath, initialMatchedDraft, savedAnalysisPath } from "./wholesaleAnalysisModel";
 import type { Deal, SaveOutcome, ScannerAssumptions, ScanResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 import { researchNote } from "./wholesaleAcquisitionModel";
 
@@ -39,12 +39,13 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
     setBusy(true);
     setError("");
     try {
+      const submittedDraft = notes?.draft ?? initialMatchedDraft(row, assumptions);
       const outcome = await api.post<SaveOutcome>("/wholesale-scanner/opportunities", {
         scanner_id: row.property_id, city: market.city, state: market.state,
         screened_at: market.screened_at, assumptions,
-        underwriting: notes?.draft, checklist: notes?.checked ?? [], note: combinedNote,
+        underwriting: submittedDraft, checklist: notes?.checked ?? [], note: combinedNote,
       });
-      onSaved({ ...outcome, submittedDraft: notes?.draft });
+      onSaved({ ...outcome, submittedDraft });
       setOpen(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not save this opportunity.");

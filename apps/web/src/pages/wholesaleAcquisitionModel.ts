@@ -42,9 +42,8 @@ const kindNames: Record<string, string> = {
   assignable: "Assignment permitted",
 };
 export const transactionLabel = (kind: string) => kindNames[kind] ?? kind;
-const qualifyingTypes = new Set(["single family", "single family residential", "single-family", "single family home"]);
-const incompatibleTypes = new Set(["land", "vacant land", "lot", "condo", "condominium", "townhouse",
-  "manufactured", "mobile home", "multi family", "multi-family", "apartment", "commercial"]);
+const qualifyingTypes = new Set(["single family", "single family residential", "single-family", "single family home", "condo", "condominium", "townhouse", "manufactured", "mobile home", "multi family", "multi-family"]);
+const incompatibleTypes = new Set(["land", "vacant land", "lot", "apartment", "commercial", "mixed use", "mixed-use"]);
 const competingSaleKinds = new Set(["traditional", "reo", "foreclosure", "pre_foreclosure", "short_sale"]);
 export const eligibilityOptions = ["Provisionally eligible", "Verification required", "Excluded by acquisition strategy",
   "Confirmed incompatible transaction terms", "Insufficient information"] as const;
