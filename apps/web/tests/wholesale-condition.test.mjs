@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { listingCondition, matchesCondition, conditionPriority, listingRepresentationLabel } from "../src/pages/wholesaleConditionModel.ts";
-import { selectOpportunities, defaultFilters, screenFinancialMatches } from "../src/pages/wholesaleMarketModel.ts";
+import { selectOpportunities, defaultFilters, newWholesaleScanFilters, screenFinancialMatches } from "../src/pages/wholesaleMarketModel.ts";
 const row=(status,id)=>({acquisition_evidence: { auction_screen: {status:"non_auction_reported",source:"fixture",observation:"Explicit non-auction"}, transactions: [], price_warnings: [], indicators: [] },address:id,category:"Meets target provisionally", property_type:"Single Family", asking_price:100000, market_value_proxy:200000, downside_net:10000, net_assignment_at_asking_proxy:12000, comp_quality:"stronger", listing_condition_evidence:status?{status,claims:[],basis:"listing_claims_only"}:undefined});
 test("legacy, stylistic or otherwise unknown condition is never inferred to be repaired or renovated",()=>{
  const unknown=row(undefined,"Unknown");
@@ -53,4 +53,12 @@ test("representation uses explicit sourced status or supplied contacts, never in
  assert.equal(listingRepresentationLabel({...unknown,listing_contacts:[{role:"Listing agent"}]}),"Agent/broker metadata supplied");
  assert.equal(listingRepresentationLabel({...unknown,listing_representation:{status:"owner_listed",basis:"source field"}}),"Owner-listed (source-reported)");
  assert.equal(listingRepresentationLabel({...unknown,listing_contacts:[{role:"Listing agent"}],listing_representation:{status:"unknown",basis:"conflict"}}),"Unknown");
+});
+
+
+test("new wholesale scan filters suppress reported renovations without hiding unknown condition or pre-foreclosure research",()=>{
+ const repaired=row("repair","Repair"), unknown=row(undefined,"Unknown"), renovated=row("renovated","Renovated"), pre=row("renovated","Pre-foreclosure");
+ pre.acquisition_evidence.transactions=[{kind:"pre_foreclosure",certainty:"reported",source:"fixture",observation:"Reported pre-foreclosure"}];
+ assert.deepEqual(selectOpportunities([renovated,unknown,repaired,pre],newWholesaleScanFilters).map(r=>r.address),["Repair","Unknown","Pre-foreclosure"]);
+ assert.equal(selectOpportunities([renovated,unknown,repaired,pre],defaultFilters).length,4);
 });
