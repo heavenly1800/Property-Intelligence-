@@ -202,9 +202,57 @@ def listing_evidence(listing, *, price, market_value, days_on_market):
 # not the public repository. Exact property and price are required for a
 # positive decision. Known auction evidence remains blocking until updated.
 SALE_REVIEW_ENV = "WHOLESALE_SALE_METHOD_REVIEWS"
+AVAILABILITY_REVIEW_ENV = "WHOLESALE_LISTING_AVAILABILITY_REVIEWS"
 
-def configured_sale_review(key, split_key):
-    raw = os.getenv(SALE_REVIEW_ENV, "")
+INACTIVE_LABELS = {"off market", "inactive", "withdrawn", "expired", "cancelled", "canceled", "sold", "closed",
+                   "pending", "under contract", "contingent", "listing removed", "removed", "listing expired",
+                   "listing withdrawn", "listing canceled", "listing cancelled", "sale pending"}
+ACTIVE_EVENTS = {"active", "sale listing", "listed for sale", "back on market", "relisted", "price change",
+                 "price changed"}
+
+def _status(value):
+    return " ".join(_text(value).lower().replace("_", " ").replace("-", " ").split())
+
+def listing_availability(listing, key, split_key):
+    """Independent removal evidence blocks stale active records until expressly re-reviewed."""
+    review, invalid = configured_sale_review(key, split_key, env=AVAILABILITY_REVIEW_ENV,
+                                             accepted={"unavailable"})
+    if review:
+        return {k: review[k] for k in ("status", "source", "observation", "checked_on") if k in review}
+    if invalid:
+        return {"status": "unverified", "source": None, "observation": "Independent availability review configuration unavailable."}
+    for field in ("status", "listingStatus", "saleStatus"):
+        value = _status(listing.get(field))
+        if value in INACTIVE_LABELS:
+            return {"status": "unavailable", "source": "listing status", "observation": f"Listing reports {value}; not an active sale opportunity."}
+    history = listing.get("history")
+    if isinstance(history, dict):
+        dated = []
+        for day, entry in islice(history.items(), 120):
+            if not isinstance(entry, dict) or not isinstance(day, str):
+                continue
+            try:
+                stamp = date.fromisoformat(day)
+            except ValueError:
+                continue
+            if stamp > datetime.now(timezone.utc).date():
+                continue
+            values = {_status(entry.get("event")), _status(entry.get("status"))}
+            if values & INACTIVE_LABELS:
+                dated.append((stamp, True, sorted(values & INACTIVE_LABELS)[0]))
+            elif values & ACTIVE_EVENTS:
+                dated.append((stamp, False, "active listing"))
+        if dated:
+            stamp, inactive, event = max(dated)
+            if inactive:
+                return {"status": "unavailable", "source": "listing history",
+                        "observation": f"Latest recorded sale-listing event: {event} ({stamp.isoformat()}). Confirm a relisting before pursuing."}
+    return None
+
+
+def configured_sale_review(key, split_key, *, env=SALE_REVIEW_ENV, accepted=None):
+    raw = os.getenv(env, "")
+    accepted = {"auction", "non_auction_reported", "unverified"} if accepted is None else accepted
     if not raw:
         return None, False
     try:
@@ -214,7 +262,7 @@ def configured_sale_review(key, split_key):
         review = data.get(key) or data.get(split_key)
         if review is None:
             return None, False
-        if not isinstance(review, dict) or review.get("status") not in {"auction", "non_auction_reported", "unverified"}:
+        if not isinstance(review, dict) or review.get("status") not in accepted:
             return None, True
         if not _text(review.get("source"), 500).startswith("https://") or not _text(review.get("observation"), 500):
             return None, True
@@ -248,6 +296,9 @@ def auction_screen(listing, transactions, price_warnings, *, remarks="", price=N
         r"\b(?:auction|bidding|minimum bid|starting bid|opening bid|sheriff.?s? sale|tax (?:deed )?sale)\b", source_terms, re.I
     ) or re.search(r"\b(?:minimum|starting|opening|reserve)\s+bid\b|\b(?:bidding (?:starts|opens|closes|ends)|bidder registration|buyer[’']?s? premium)\b", remarks, re.I):
         return {"status": "auction", "source": "listing terms", "observation": "Auction or bidding terms reported or suspected; not an ordinary asking price."}
+    availability = listing_availability(listing, key, split_key)
+    if availability:
+        return availability
     if invalid_review:
         return {"status": "unverified", "source": None, "observation": "Independent verification configuration unavailable."}
     today = datetime.now(timezone.utc).date()
