@@ -10,6 +10,7 @@ from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES, SaveOppor
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
 from app.services.repair_cost_service import RepairCostService
 from app.services.investor_records import InvestorRecordInput, search_investor_records
+from app.services.wholesale_exa_sources import ExaSourceInput, budget_status as exa_budget_status, find_sources as exa_find_sources
 from app.services.wholesale_opportunity_service import freshness, get_opportunity, market_cache, market_requests, save_opportunity, update_opportunity
 from app.services.wholesale_underwriting_service import analyze_wholesale
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -177,6 +178,26 @@ def investor_records(data: InvestorRecordInput, request: Request):
     if not entry or not isinstance(entry.get("payload"), list):
         raise HTTPException(409, "No cached sale records for this market and property type. Use an existing market search; this feature never calls RentCast live.")
     return search_investor_records(entry["payload"], data, today=datetime.now(timezone.utc).date(), fetched=entry.get("fetched"))
+
+
+def require_exa_owner(request: Request):
+    local_only(request)
+    ctx = require_permission("analysis.manage")
+    if ctx.role != "owner" or not ctx.organization_id:
+        raise HTTPException(403, "Independent source research is limited to the organization owner.")
+    return ctx
+
+
+@router.get('/source-research/status')
+def source_research_status(request: Request):
+    require_exa_owner(request)
+    return exa_budget_status()
+
+
+@router.post('/source-research')
+def source_research(data: ExaSourceInput, request: Request):
+    require_exa_owner(request)
+    return exa_find_sources(data)
 
 
 @router.get('/repair-catalog')
