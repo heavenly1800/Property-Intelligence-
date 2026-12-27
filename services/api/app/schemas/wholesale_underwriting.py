@@ -22,7 +22,9 @@ class UnderwritingTerms(BaseModel):
     buy_rate: Rate = .02
     investor_margin: Rate = .15
     minimum_investor_profit: Amount = 0
-    own_cost: Amount = 1_500
+    own_cost: Amount = 0
+    # Missing on older stored assumptions: preserve legacy underwriting without a new reserve.
+    buyer_contingency_rate: Rate = 0
     target_fee: Amount = 10_000
     assignment_fee: Amount | None = None
     wholesaler_earnest: Amount = 0
@@ -44,8 +46,8 @@ class UnderwritingTerms(BaseModel):
     @model_validator(mode="after")
     def valid_rates(self):
         resale_rate = self.bundled_resale_rate if self.mode == "simple" else self.resale_closing_rate + self.commission_rate
-        if resale_rate + self.investor_margin >= 1:
-            raise ValueError("Active resale rates plus the investor margin must be below 100%")
+        if resale_rate * (1 + self.buyer_contingency_rate) + self.investor_margin >= 1:
+            raise ValueError("Active resale rates including contingency plus investor margin must be below 100%")
         return self
 
 
