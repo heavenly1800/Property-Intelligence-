@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import AcquisitionCrmSection from "../components/property-detail/AcquisitionCrmSection";
 import { api, ApiError } from "../lib/api";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
+import { auctionStatus } from "./wholesaleAcquisitionModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import { canManageAcquisition, crmPropertyPath, scanAssumptions, scannerDefaults, usd } from "./wholesaleAnalysisModel";
 import type { SavedOpportunity, WorkspaceNotes } from "./wholesaleAnalysisModel";
@@ -62,6 +63,11 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
   </main>;
 
   const market = record.market_snapshot;
+  if (auctionStatus(market.row) !== "non_auction_reported") return <main className="acquisition-workspace wholesale-workspace">
+    <Link to={savedOpportunitiesPath}>Saved Opportunities</Link>
+    <h1>Saved record held for sale-term verification</h1><p>{market.row.address}</p>
+    <p role="alert">{auctionStatus(market.row) === "auction" ? "Auction or bid-based listing is ineligible." : "This saved snapshot does not establish a non-auction sale method."} The original record and underwriting history are preserved, but are not presented as a qualifying deal.</p>
+  </main>;
   const changed = JSON.stringify(notes.draft) !== JSON.stringify(record.current_underwriting.assumptions)
     || JSON.stringify(notes.checked) !== JSON.stringify(record.checklist);
 

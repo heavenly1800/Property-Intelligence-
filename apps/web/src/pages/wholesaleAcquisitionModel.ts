@@ -23,7 +23,9 @@ export const acquisitionViews: Record<AcquisitionView, string> = {
   all: "All screened listings",
 };
 
+export type AuctionScreen = { status: "auction" | "unverified" | "non_auction_reported"; source: string | null; observation: string; checked_on?: string; expires_on?: string };
 export type AcquisitionEvidence = {
+  auction_screen?: AuctionScreen;
   transactions: Array<{ kind: string; source: string; observation: string;
     certainty: "reported" | "explicit" | "negated" | "uncertain" }>;
   price_warnings: string[];
@@ -34,6 +36,17 @@ export type AcquisitionEvidence = {
   listing_source: string | null;
   provider_listing_type?: string | null;
 };
+
+/** Fail closed for old snapshots and missing terms. An explicit provider flag
+ * or specific source sale method is required; a generic Standard label is not proof. */
+export function auctionStatus(row: { acquisition_evidence?: AcquisitionEvidence; listing_anomalies?: string[]; flags?: string }): AuctionScreen["status"] {
+  const e = row.acquisition_evidence;
+  if (e?.auction_screen?.status === "auction" || e?.transactions?.some(item =>
+    ["auction", "sheriff", "tax"].includes(item.kind) && item.certainty !== "negated") ||
+    /listing text: (?:auction|starting bid|minimum bid)/i.test([row.flags, ...(row.listing_anomalies ?? []), ...(e?.price_warnings ?? []).map(w => "listing text: " + w)].join("; "))) return "auction";
+  if (e?.auction_screen?.expires_on && new Date().toISOString().slice(0,10) > e.auction_screen.expires_on) return "unverified";
+  return e?.auction_screen?.status === "non_auction_reported" ? "non_auction_reported" : "unverified";
+}
 
 const kindNames: Record<string, string> = {
   ...exclusionOptions, traditional: "Traditional sale", pre_foreclosure: "Pre-foreclosure",
@@ -77,7 +90,10 @@ export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = 
   let eligibility: "Provisionally eligible" | "Verification required" | "Excluded by acquisition strategy" |
     "Confirmed incompatible transaction terms" | "Insufficient information";
   const reasons: string[] = [];
-  if (conflicts) {
+  if (auctionStatus(row) === "auction") {
+    eligibility = "Excluded by acquisition strategy";
+    reasons.push("Auction or bidding terms are incompatible with this strategy.");
+  } else if (conflicts) {
     eligibility = "Verification required";
     reasons.push("Transaction indicators conflict. Confirm the applicable terms with the listing representative.");
   } else if (kinds.has("non_assignable")) {

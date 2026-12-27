@@ -82,6 +82,7 @@ export function isResearchPropertyType(value?: string) {
   return value === "Land" || value === "Apartment";
 }
 export type ResearchListing = {
+  acquisition_evidence?: AcquisitionEvidence;
   property_id: string; address: string; property_type: ProviderPropertyType;
   city?: string | null; state?: string | null; asking_price: number; lot_size?: number | null;
   sqft?: number | null; days_on_market?: number | null; listing_source_url?: string | null;

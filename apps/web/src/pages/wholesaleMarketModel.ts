@@ -1,6 +1,6 @@
 import type { Deal, ScanResult, ScenarioName } from "./wholesaleAnalysisModel.ts";
 import { minimumIncomeMatchPercent, preferredSellerPrice } from "./wholesaleAnalysisModel.ts";
-import { assessAcquisition, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
+import { assessAcquisition, auctionStatus, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
 import type { Exclusion } from "./wholesaleAcquisitionModel.ts";
 
 import { conditionPriority, matchesCondition, type ConditionFilter, type ReviewedConditionLookup } from "./wholesaleConditionModel.ts";
@@ -81,7 +81,7 @@ export type FinancialMatch = {
   conservative: number;
   central: number;
 };
-type ScreenRejection = "price" | "terms" | "evidence" | "nonPositive" | "belowTarget";
+type ScreenRejection = "price" | "auction" | "unverifiedSale" | "terms" | "evidence" | "nonPositive" | "belowTarget";
 export type MatchScreen = {
   rows: Deal[];
   matches: Map<Deal, FinancialMatch>;
@@ -96,13 +96,16 @@ export function screenFinancialMatches(
   strategyMode?: "listed_assignment" | "investor_value",
 ): MatchScreen {
   const matches = new Map<Deal, FinancialMatch>();
-  const rejected = { price: 0, terms: 0, evidence: 0, nonPositive: 0, belowTarget: 0 };
+  const rejected = { price: 0, auction: 0, unverifiedSale: 0, terms: 0, evidence: 0, nonPositive: 0, belowTarget: 0 };
   for (const row of rows) {
     if (![minimum, maximum, row.asking_price].every(Number.isFinite) || minimum < 0 ||
       maximum <= 0 || minimum > maximum || row.asking_price < minimum || row.asking_price > maximum || row.asking_price <= 0) {
       rejected.price++;
       continue;
     }
+    const saleMethod = auctionStatus(row);
+    if (saleMethod === "auction") { rejected.auction++; continue; }
+    if (saleMethod !== "non_auction_reported") { rejected.unverifiedSale++; continue; }
     const assessment = assessAcquisition(row, exclusions);
     const restrictiveTerms = row.acquisition_evidence?.transactions.some(item =>
       (item.certainty === "explicit" || item.certainty === "reported") &&
@@ -295,7 +298,7 @@ export function resultState(result: ScanResult | null, busy: boolean, error: str
   return "results";
 }
 
-export function resultPage(rows: Deal[], index: number, size = 12) {
+export function resultPage<T>(rows: T[], index: number, size = 12) {
   const count = Math.max(1, Math.ceil(rows.length / size));
   const page = Math.min(Math.max(0, index), count - 1);
   return { page, count, items: rows.slice(page * size, (page + 1) * size) };

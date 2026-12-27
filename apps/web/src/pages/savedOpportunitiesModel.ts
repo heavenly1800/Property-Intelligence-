@@ -1,3 +1,5 @@
+import type { AcquisitionEvidence } from "./wholesaleAcquisitionModel";
+
 export type SavedOpportunitySummary = {
   property_id: string;
   version: number;
@@ -11,7 +13,7 @@ export type SavedOpportunitySummary = {
   max_seller_price: number | null;
   evidence_quality: string | null;
   listing_anomalies: string[] | null;
-  listing_verification: { price_warnings?: string[]; transactions?: { observation: string }[] } | null;
+  listing_verification: AcquisitionEvidence | null;
   financial_verification: string | null;
 };
 
