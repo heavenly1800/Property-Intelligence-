@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import { getProperty } from "../services/propertyService";
 import { canManageBuyers, parseMarkets } from "./buyerDirectoryModel";
+import { buyerResearchDraft, privateMatchDraft } from "./buyerResearchModel";
 import "./WholesaleScanner.css";
 import "./BuyerDirectory.css";
 const types:Record<string,string> = {single_family:"Single-family home", condo:"Condo", townhouse:"Townhouse", multifamily:"Multifamily", manufactured:"Manufactured/mobile home", land:"Land", commercial:"Commercial", mixed_use:"Mixed use", other:"Other"};
@@ -23,9 +24,13 @@ function choices(values:Record<string,string>, selected:string[], change:(value:
 }
 function Directory(){
  const [params]=useSearchParams(); const propertyId=params.get("property");
+ const location=useLocation();
+ const entry = location.state?.buyerResearchDraft;
+ const matchDraft = location.state?.buyerMatchSubject;
+ const verifiedDraft = entry && typeof entry.name==="string" && typeof entry.source==="string" ? buyerResearchDraft(entry.name, entry.source) : null;
  const [rows,setRows]=useState<Preference[]|null>(null), [error,setError]=useState(""), [notice,setNotice]=useState("");
- const [editor,setEditor]=useState<Editor>(blank),[editing,setEditing]=useState<string|null>(null),[showEditor,setShowEditor]=useState(false),[busy,setBusy]=useState(false);
- const [subject,setSubject]=useState({city:"",state:"",property_type:"",buyer_price:"",strategy:""}),[subjectName,setSubjectName]=useState(""),[matchResult,setMatchResult]=useState<Match[]|null>(null),[matchError,setMatchError]=useState(""),[matching,setMatching]=useState(false);
+ const [editor,setEditor]=useState<Editor>(()=>verifiedDraft?{...blank,name:verifiedDraft.name,note:"Public business source: "+verifiedDraft.source}:blank),[editing,setEditing]=useState<string|null>(null),[showEditor,setShowEditor]=useState(Boolean(verifiedDraft)),[busy,setBusy]=useState(false);
+ const [subject,setSubject]=useState(()=>privateMatchDraft({city:matchDraft?.city,state:matchDraft?.state,propertyType:matchDraft?.property_type,buyerPrice:Number(matchDraft?.buyer_price)})??{city:"",state:"",property_type:"",buyer_price:"",strategy:""}),[subjectName,setSubjectName]=useState(""),[matchResult,setMatchResult]=useState<Match[]|null>(null),[matchError,setMatchError]=useState(""),[matching,setMatching]=useState(false);
  const modify=(patch:Partial<Editor>)=>setEditor(value=>({...value,...patch}));
  const modifySubject=(patch:Partial<typeof subject>)=>{setSubject(value=>({...value,...patch}));setMatchResult(null);};
  const refresh=async()=>{try{setRows(await api.get<Preference[]>("/buyers/preferences"));setError("");}catch(failure){setRows(null);setError(errorText(failure));}};
@@ -60,7 +65,7 @@ function Directory(){
  {matchError&&<p role="alert">{matchError}</p>}
  {matchResult&&(matchResult.length?<div className="scanner-cards">{matchResult.map(m=><article key={m.buyer_id} className="command-card scanner-card"><h3>{m.buyer_name}</h3><p className="scanner-classification">4 of 4 criteria matched</p><p>{sourceLabel(m.source)}</p><ul>{m.reasons.map(r=><li key={r}>{r}</li>)}</ul><p>Preferences last updated {new Date(m.updated_at).toLocaleDateString()}. Verify directly.</p></article>)}</div>:<p>No active buyers match all entered criteria. This does not mean there are no buyers in the market.</p>)}</section>
  <section className="command-card scanner-card"><div className="buyer-directory-heading"><h2>Known buyers</h2><button className="scanner-primary" disabled={!rows||busy} onClick={startNew}>Add buyer</button></div>
- {showEditor&&<form className="buyer-directory-form" onSubmit={save}><h3 className="buyer-directory-wide">{editing?"Edit buyer preferences":"Add an authorized buyer"}</h3>
+ {showEditor&&<form className="buyer-directory-form" onSubmit={save}><h3 className="buyer-directory-wide">{editing?"Edit buyer preferences":"Add an authorized buyer"}</h3>{verifiedDraft&&<p className="buyer-directory-wide">Public business source prefilled. Enter only verified, authorized buyer criteria; do not infer interest, budget or strategy from the search listing.</p>}
  <label className="wholesale-field">Buyer or business name<input required maxLength={150} value={editor.name} onChange={e=>modify({name:e.target.value})}/></label>
  <label className="wholesale-field">Contact details (optional)<input maxLength={500} value={editor.contact} onChange={e=>modify({contact:e.target.value})}/></label>
  <label className="wholesale-field">Minimum purchase price ($, optional)<input min={0} max={1000000000} type="number" step="0.01" value={editor.min} onChange={e=>modify({min:e.target.value})}/></label>

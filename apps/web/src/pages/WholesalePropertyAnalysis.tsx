@@ -8,6 +8,9 @@ import WholesaleOptimization from "./WholesaleOptimization";
 import { StrategyResults } from "./WholesaleStrategy";
 import WholesaleDueDiligence from "./WholesaleDueDiligence";
 import WholesalePhotoEvidence from "./WholesalePhotoEvidence";
+import ListingPhotoAvailability from "./ListingPhotoAvailability";
+import SellerProposalWorkspace from "./SellerProposalWorkspace";
+import BuyerResearchPanel from "../components/property-detail/BuyerResearchPanel";
 import { applyPhotoRepairRange } from "./wholesalePhotoEvidenceModel";
 import type { Exclusion } from "./wholesaleAcquisitionModel";
 import { initialDraft, initialMatchedDraft, matchingNegotiationPrice, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd, withScenarioSellerPrice } from "./wholesaleAnalysisModel";
@@ -150,7 +153,6 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   const conservative = result?.scenarios.conservative;
   const marketName = [market.city, market.state].filter(Boolean).join(", ");
   const listingSource = safeListingLink(row.listing_source_url);
-  const listingLink = listingSource ?? safeListingLink(row.listing_search_url);
   const facts = [
     ["Property type", row.property_type], ["Square footage", row.sqft?.toLocaleString()],
     ["Bedrooms", row.bedrooms], ["Bathrooms", row.bathrooms], ["Year built", row.year_built],
@@ -187,6 +189,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       <div className="wholesale-workspace-actions"><WholesaleViewToggle />{actions}</div>
     </header>
 
+    <ListingPhotoAvailability row={row} saved={Boolean(crmPropertyId)} editable={editable} />
     <section className="command-card decision-panel" aria-labelledby="wholesale-summary" aria-busy={pending}>
       <h2 id="wholesale-summary">{usesMatchPrice ? "Matched negotiation scenario" : atAsk ? "Asking-price scenario" : "Negotiated underwriting scenario"}</h2>
       <p>{usesMatchPrice ? "Uses the hypothetical seller price that qualified in market discovery. This is not an accepted offer or verified profit." :
@@ -232,7 +235,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
         {crmPropertyId ? <WholesalePhotoEvidence propertyId={crmPropertyId} editable={editable}
           applyEstimate={range => setDraft(current => applyPhotoRepairRange(current, range))} /> :
           <section className="command-card"><h2>Property photos and renovation evidence</h2>
-            <p>{editable ? "Save this opportunity to the CRM and open its saved analysis to upload photos and review priced AI-visible repair evidence." :
+            <p>{editable ? "Save this opportunity to the CRM and open its saved analysis to upload photos you took or have permission to reuse and review priced AI-visible repair evidence." :
               "Photo-informed renovation estimates are available in a saved CRM analysis."}</p></section>}
         {technicalView && <fieldset className="wholesale-controls-frame" disabled={!editable}>
           <UnderwritingControls draft={draft} setDraft={setDraft} restore={() => setDraft(current => restoreMarketValues(current, row))} />
@@ -280,15 +283,8 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
             </details>
           </> : <p>Enter usable assumptions to calculate financial scenarios.</p>}
         </section>}
-        <section className="command-card" aria-labelledby="listing-contacts">
-          <h2 id="listing-contacts">Seller’s listing contacts</h2>
-          <p>From the cached listing, if supplied. These are listing representatives, not verified owners. Confirm current contact details before outreach.</p>
-          {row.listing_contacts?.length ? row.listing_contacts.map((contact, index) =>
-            <div key={index}><strong>{contact.role}{contact.name ? " · " + contact.name : ""}</strong>
-              {contact.phone && <p>Phone: {contact.phone}</p>}
-              {contact.email && <p>Email: {contact.email}</p>}
-            </div>) : <p>No listing contact was supplied. Open the listing to look for the seller’s representative.</p>}
-        </section>
+        <BuyerResearchPanel city={market.city} state={market.state} propertyType={row.property_type} buyerPrice={central?.buyer_acquisition_price} />
+        <SellerProposalWorkspace key={row.address} row={row} suggestedPrice={centralSeller} editable={editable} crmPropertyId={crmPropertyId} />
         <section className="command-card" aria-labelledby="wholesale-comps">
           <h2 id="wholesale-comps">Comparable sales</h2>
           <p>V{market.valuation_engine_version ?? "4"} screens for similar properties within up to three miles and 180 days.
@@ -313,9 +309,6 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           <h2>Property overview</h2>
           <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "Unknown"}</dd></div>)}</dl>
           {market.screened_at && <p>Screened {new Date(market.screened_at).toLocaleString()}</p>}
-          {listingLink && <a href={listingLink} target="_blank" rel="noreferrer">
-            {listingSource ? "Open listing source" : "Look up listing"}
-          </a>}
           {missing.length > 0 && <p>Missing information · {missing.join(", ")}</p>}
         </section>
         <section className="command-card">
