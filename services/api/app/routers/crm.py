@@ -5,6 +5,8 @@ from app.infrastructure.database.crm_repository import CrmRepository
 from app.infrastructure.database.property_repository import PropertyRepository
 from app.schemas.crm import WORKFLOW_STAGES,ContactInput,ContactPatch,DeadlineInput,DeadlinePatch,NoteInput,NotePatch,SentOfferInput,SentOfferPatch,StageChange,TaskInput,TaskPatch
 from app.services.crm_service import CrmService
+from app.services.pipeline_task_service import create_pipeline_task
+from app.schemas.pipeline_task import PipelineTaskInput
 
 router=APIRouter(tags=["Acquisition CRM"])
 
@@ -28,6 +30,10 @@ async def tasks(property_id:str):
  now=datetime.now(timezone.utc); return [{**x,"is_overdue":CrmService.is_overdue(x,now)} for x in CrmRepository.list("tasks",property_id)]
 @router.post("/properties/{property_id}/tasks")
 async def create_task(property_id:str,request:TaskInput): return CrmService.create("tasks",property_id,request.model_dump())
+@router.post("/properties/{property_id}/pipeline/tasks")
+async def pipeline_task(property_id: str, request: PipelineTaskInput):
+    return create_pipeline_task(property_id, request)
+
 @router.patch("/properties/{property_id}/tasks/{task_id}")
 async def update_task(property_id:str,task_id:str,request:TaskPatch): return required(CrmService.update("tasks",property_id,task_id,request.model_dump(exclude_unset=True)))
 @router.delete("/properties/{property_id}/tasks/{task_id}")
