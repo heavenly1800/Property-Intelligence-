@@ -1,4 +1,4 @@
-import type { AnalyzeAllResult, PropertyConditionSummary, PropertyMedia, PropertyMediaAnalysis, PropertyMediaUpdate } from "../types/propertyMedia";
+import type { AnalyzeAllResult, PhotoAnalysisCapability, PropertyConditionSummary, PropertyMedia, PropertyMediaAnalysis, PropertyMediaUpdate } from "../types/propertyMedia";
 import { publicConfig } from "../lib/config";
 import { getSelectedOrganization, getSession } from "./authStorage";
 
@@ -44,3 +44,5 @@ export const analyzePropertyMedia = (propertyId: string, mediaId: string, reanal
 export const analyzeAllPropertyMedia = (propertyId: string, reanalyze = false) => request<AnalyzeAllResult>(`${mediaRoot(propertyId)}/analyze-all?reanalyze=${reanalyze}`, { method: "POST" });
 export const getPropertyMediaAnalysis = (propertyId: string, mediaId: string) => request<PropertyMediaAnalysis>(`${mediaPath(propertyId, mediaId)}/analysis`);
 export const getPropertyConditionSummary = (propertyId: string) => request<PropertyConditionSummary | null>(`${mediaRoot(propertyId)}/analysis-summary`);
+
+export const getPhotoAnalysisCapability = (propertyId: string) => request<PhotoAnalysisCapability>(`${mediaRoot(propertyId)}/analysis-capability`);
