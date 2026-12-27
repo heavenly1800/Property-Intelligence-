@@ -25,7 +25,7 @@ import {
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, ProviderPropertyType, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
 import {
-  categories, defaultFilters, evidenceQuality, marketSorts, minimumMatchPercent, rankByMatch, resultPage, resultState, reviewFlag, screenFinancialMatches, selectOpportunities, sellerMotivation, summarizeListedStrategy, summarizeMarket,
+  categories, defaultFilters, evidenceQuality, marketSorts, minimumMatchPercent, prioritizeSaleVerification, rankByMatch, resultPage, resultState, reviewFlag, screenFinancialMatches, selectOpportunities, sellerMotivation, summarizeListedStrategy, summarizeMarket,
 } from "./wholesaleMarketModel";
 import type { FinancialMatch, MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import InvestmentStrategyWorkspace from "./InvestmentStrategyWorkspace";
@@ -223,6 +223,7 @@ export default function WholesaleScanner() {
   const researchMode = isResearchPropertyType(inputs.property_type);
   const researchResult = isResearchPropertyType(result?.property_type ?? lastAssumptions.property_type);
   const [saleReviewPage, setSaleReviewPage] = useState(0);
+  const [otherSalePageIndex, setOtherSalePageIndex] = useState(0);
   const [strategyView, setStrategyView] = useState<"wholesale" | InvestmentStrategy>("wholesale");
   const [investmentInputs, setInvestmentInputs] = useState<Partial<Record<InvestmentStrategy, Record<string, InvestmentInputs>>>>({});
   const [busy, setBusy] = useState(false);
@@ -275,6 +276,7 @@ export default function WholesaleScanner() {
       });
       setInvestmentInputs({});
       setSaleReviewPage(0);
+      setOtherSalePageIndex(0);
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
@@ -341,7 +343,11 @@ export default function WholesaleScanner() {
   const auctionExcluded = marketListings.filter(row => auctionStatus(row) === "auction");
   const pendingSaleTerms = marketListings.filter(row => auctionStatus(row) === "unverified");
   const verifiedResearch = (result?.research_rows ?? []).filter(row => auctionStatus(row) === "non_auction_reported");
-  const reviewedSalePage = resultPage(pendingSaleTerms, saleReviewPage, 12);
+  const saleReviewQueue = prioritizeSaleVerification(result?.rows ?? [], minimumPrice,
+    Math.min(inputs.max_price, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
+  const reviewedSalePage = resultPage(saleReviewQueue.priority, saleReviewPage, 12);
+  const otherPendingSaleTerms = researchResult ? pendingSaleTerms : saleReviewQueue.remaining;
+  const otherSalePage = resultPage(otherPendingSaleTerms, otherSalePageIndex, 12);
   const scoped = acquisitionResults(matchingRows, minimumPrice, inputs.max_price, exclusions, acquisitionView);
   const counts = acquisitionCounts(matchingRows, minimumPrice, inputs.max_price, exclusions);
   const reviewedCondition = (row: Deal) => row.property_id ? workspaces[row.property_id]?.reviewedCondition : undefined;
@@ -474,10 +480,25 @@ export default function WholesaleScanner() {
         <p>{auctionExcluded.length} auction or suspected bid listings excluded · {pendingSaleTerms.length} held for missing non-auction evidence.</p>
         <p className="scanner-muted">Only listings with explicit non-auction sale-method evidence or a recent source-linked review can enter the results. A generic Standard label or blank remarks is not proof. The source's reported sale method is not a guarantee of current written terms.</p>
         {auctionExcluded.length > 0 && <details><summary>Excluded auction evidence ({auctionExcluded.length})</summary><ul>{auctionExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "Auction or bidding terms reported."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
-        {pendingSaleTerms.length > 0 && <details><summary>Sale terms awaiting verification ({pendingSaleTerms.length})</summary>
-          <p>These are not eligible deals and their cached advertised amounts are not used as verified asking prices. Review the current listing terms via the source links; missing data cannot be cleared by changing financial or eligibility filters.</p>
-          <ul>{reviewedSalePage.items.map(row => {const link = safeListingLink(row.acquisition_evidence?.auction_screen?.source) ?? safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url); return <li key={row.property_id ?? row.address}>{row.address}{row.acquisition_evidence?.auction_screen?.source && <small> · {row.acquisition_evidence.auction_screen.observation}</small>}{link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}</li>;})}</ul>
-          {reviewedSalePage.count > 1 && <nav className="scanner-pages"><button type="button" disabled={reviewedSalePage.page === 0} onClick={() => setSaleReviewPage(reviewedSalePage.page - 1)}>Previous</button><span>Page {reviewedSalePage.page + 1} of {reviewedSalePage.count}</span><button type="button" disabled={reviewedSalePage.page + 1 === reviewedSalePage.count} onClick={() => setSaleReviewPage(reviewedSalePage.page + 1)}>Next</button></nav>}
+        {!researchResult && pendingSaleTerms.length > 0 && <>
+          <p role="status"><strong>{saleReviewQueue.priority.length} priority checks</strong> of {pendingSaleTerms.length} listings awaiting sale terms. These would pass the current financial and transaction screen <em>if</em> the cached advertised amount is confirmed as a genuine asking price.</p>
+          {saleReviewQueue.priority.length > 0 && <details open={matchingRows.length === 0}><summary>Priority sale-term checks ({saleReviewQueue.priority.length})</summary>
+            <p className="scanner-muted">Research queue only. These are not eligible deals, verified prices, or offers. The hypothetical figures may be wrong if the amount is an auction bid, a stale price, or otherwise incomplete. Check the source before relying on them; confirmed auctions are excluded from this queue.</p>
+            <ol start={reviewedSalePage.page * 12 + 1}>{reviewedSalePage.items.map(({row, screening}) => {
+              const link = safeListingLink(row.acquisition_evidence?.auction_screen?.source) ?? safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url);
+              return <li key={row.property_id ?? row.address}><strong>{row.address}</strong><br/>
+                <small>Sale method unverified · Cached advertised amount {usd(row.asking_price)} (not verified asking price)</small><br/>
+                <small>Hypothetical conservative net {usd(screening.conservative)} · {screening.percent}% of target only if ordinary sale terms and assumptions are confirmed.</small>
+                {link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}
+              </li>;
+            })}</ol>
+            {reviewedSalePage.count > 1 && <nav className="scanner-pages"><button type="button" disabled={reviewedSalePage.page === 0} onClick={() => setSaleReviewPage(reviewedSalePage.page - 1)}>Previous</button><span>Page {reviewedSalePage.page + 1} of {reviewedSalePage.count}</span><button type="button" disabled={reviewedSalePage.page + 1 === reviewedSalePage.count} onClick={() => setSaleReviewPage(reviewedSalePage.page + 1)}>Next</button></nav>}
+          </details>}
+        </>}
+        {otherPendingSaleTerms.length > 0 && <details><summary>{researchResult ? "Sale terms awaiting verification" : "Other sale terms awaiting verification"} ({otherPendingSaleTerms.length})</summary>
+          <p>These listings are not eligible deals. {researchResult ? "They have not been financially evaluated." : "They also do not currently pass the conditional financial screen, so start with priority checks instead."} Missing sale terms cannot be cleared by changing financial or eligibility filters.</p>
+          <ul>{otherSalePage.items.map(row => {const link = safeListingLink(row.acquisition_evidence?.auction_screen?.source) ?? safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url); return <li key={row.property_id ?? row.address}>{row.address}{row.acquisition_evidence?.auction_screen?.source && <small> · {row.acquisition_evidence.auction_screen.observation}</small>}{link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}</li>;})}</ul>
+          {otherSalePage.count > 1 && <nav className="scanner-pages"><button type="button" disabled={otherSalePage.page === 0} onClick={() => setOtherSalePageIndex(otherSalePage.page - 1)}>Previous</button><span>Page {otherSalePage.page + 1} of {otherSalePage.count}</span><button type="button" disabled={otherSalePage.page + 1 === otherSalePage.count} onClick={() => setOtherSalePageIndex(otherSalePage.page + 1)}>Next</button></nav>}
         </details>}
       </section>
       {!researchResult && <div className="command-card"><label className="wholesale-field"><span>Investment strategy</span><select value={strategyView} onChange={event => setStrategyView(event.target.value as "wholesale" | InvestmentStrategy)}><option value="wholesale">Wholesaling</option>{Object.entries(investmentStrategies).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>}
@@ -582,7 +603,7 @@ export default function WholesaleScanner() {
         </div>
         </details>
 
-        {!matchingRows.length && <EmptyState message="No eligible matching opportunities. Listings without explicit non-auction evidence are held above, regardless of financial fit." />}
+        {!matchingRows.length && <EmptyState message={saleReviewQueue.priority.length ? `No verified matching opportunities yet. ${saleReviewQueue.priority.length} financially plausible listings have been prioritized above for sale-term checks. They are not eligible deals until verified.` : "No eligible matching opportunities under the current assumptions. Review the sale-term and financial screening breakdown above."} />}
         {matchingRows.length > 0 && !visible.length && <div className="command-card scanner-empty">
           <EmptyState message="No opportunities match these filters." />
           {acquisitionView === "recommended" && counts.recommended === 0 && <>

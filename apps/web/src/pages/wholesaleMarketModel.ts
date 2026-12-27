@@ -95,6 +95,17 @@ export function screenFinancialMatches(
   exclusions: readonly Exclusion[] = defaultExclusions,
   strategyMode?: "listed_assignment" | "investor_value",
 ): MatchScreen {
+  return evaluateFinancialScreen(rows, minimum, maximum, target, exclusions, strategyMode, "verified");
+}
+
+/** The only public path into qualifying matches is screenFinancialMatches.
+ * This shared calculation can prioritize unverified listing research but may
+ * never grant eligibility or promote a cached price to an actual asking price. */
+function evaluateFinancialScreen(
+  rows: Deal[], minimum: number, maximum: number, target: number,
+  exclusions: readonly Exclusion[], strategyMode: "listed_assignment" | "investor_value" | undefined,
+  purpose: "verified" | "verification_queue",
+): MatchScreen {
   const matches = new Map<Deal, FinancialMatch>();
   const rejected = { price: 0, auction: 0, unverifiedSale: 0, terms: 0, evidence: 0, nonPositive: 0, belowTarget: 0 };
   for (const row of rows) {
@@ -105,7 +116,8 @@ export function screenFinancialMatches(
     }
     const saleMethod = auctionStatus(row);
     if (saleMethod === "auction") { rejected.auction++; continue; }
-    if (saleMethod !== "non_auction_reported") { rejected.unverifiedSale++; continue; }
+    if ((purpose === "verified" && saleMethod !== "non_auction_reported") ||
+        (purpose === "verification_queue" && saleMethod !== "unverified")) { rejected.unverifiedSale++; continue; }
     const assessment = assessAcquisition(row, exclusions);
     const restrictiveTerms = row.acquisition_evidence?.transactions.some(item =>
       (item.certainty === "explicit" || item.certainty === "reported") &&
@@ -151,6 +163,23 @@ export function screenFinancialMatches(
     matches.set(row, { percent, conservative, central });
   }
   return { rows: [...matches.keys()], matches, rejected };
+}
+
+export type SaleReviewCandidate = { row: Deal; screening: FinancialMatch; status: "unverified" };
+export function prioritizeSaleVerification(
+  rows: Deal[], minimum: number, maximum: number, target: number,
+  exclusions: readonly Exclusion[] = defaultExclusions,
+  strategyMode?: "listed_assignment" | "investor_value",
+): { priority: SaleReviewCandidate[]; remaining: Deal[] } {
+  const pending = rows.filter(row => auctionStatus(row) === "unverified");
+  const screen = evaluateFinancialScreen(pending, minimum, maximum, target, exclusions, strategyMode, "verification_queue");
+  const priority = screen.rows.map(row => ({ row, screening: screen.matches.get(row)!, status: "unverified" as const }))
+    .sort((a, b) => b.screening.percent - a.screening.percent ||
+      b.screening.conservative - a.screening.conservative ||
+      sellerMotivation(b.row).score - sellerMotivation(a.row).score ||
+      (b.row.comparable_evidence_score ?? 0) - (a.row.comparable_evidence_score ?? 0) ||
+      a.row.address.localeCompare(b.row.address));
+  return { priority, remaining: pending.filter(row => !screen.matches.has(row)) };
 }
 
 /** Preserve a chosen tie-break order, but make fit the primary rank. */

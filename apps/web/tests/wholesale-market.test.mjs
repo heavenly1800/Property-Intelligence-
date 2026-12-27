@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { matchPath } from "react-router-dom";
 import { canManageAcquisition, crmPropertyPath, safeListingLink, savedAnalysisPath, savedAnalysisPattern } from "../src/pages/wholesaleAnalysisModel.ts";
-import { defaultFilters, preferredNegotiationNet, rankByMatch, screenFinancialMatches, resultPage, resultState, selectOpportunities, sellerMotivation, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
+import { defaultFilters, preferredNegotiationNet, prioritizeSaleVerification, rankByMatch, screenFinancialMatches, resultPage, resultState, selectOpportunities, sellerMotivation, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
 
 const deals = [
   { property_id: "a", acquisition_evidence: { auction_screen: {status:"non_auction_reported",source:"fixture",observation:"Explicit non-auction"}, transactions: [], price_warnings: [], indicators: [] }, address: "22 Main St", category: "Meets target provisionally", asking_price: 108000,
@@ -236,4 +236,35 @@ test("auction screening is mandatory even with exclusions disabled and legacy sn
  assert.deepEqual(ids(screen.rows),["a"]);
  assert.equal(screen.rejected.auction,2);
  assert.equal(screen.rejected.unverifiedSale,2);
+});
+
+test("unverified Akron-style backlog prioritizes only conditional matches without admitting any into real deal results", () => {
+ const base={...deals[0],property_type:"Single Family",acquisition_evidence:{...deals[0].acquisition_evidence,
+  auction_screen:{status:"unverified",source:null,observation:"Sale terms unavailable"},provider_listing_type:"Standard"}};
+ const high={...base,property_id:"high",address:"High",downside_net:15000};
+ const near={...base,property_id:"near",address:"Near",downside_net:5000};
+ const below={...base,property_id:"below",downside_net:4999.99};
+ const outside={...base,property_id:"outside",asking_price:250001};
+ const noVal={...base,property_id:"noVal",market_value_proxy:null};
+ const auction={...high,property_id:"auction",asking_price:5000,acquisition_evidence:{...base.acquisition_evidence,
+  auction_screen:{status:"auction",source:"source",observation:"Opening bid"}}};
+ const ambiguous={...high,property_id:"ambiguous",acquisition_evidence:{...base.acquisition_evidence,transactions:[{kind:"auction",certainty:"uncertain"}]}};
+ const prohibited={...high,property_id:"prohibited",acquisition_evidence:{...base.acquisition_evidence,transactions:[{kind:"non_assignable",certainty:"explicit"}]}};
+ const verified={...deals[0],property_type:"Single Family",property_id:"verified"};
+ const rows=[below,near,auction,high,ambiguous,prohibited,outside,noVal,verified];
+ const result=prioritizeSaleVerification(rows,0,200000,10000);
+ assert.deepEqual(result.priority.map(x=>x.row.property_id),["high","near"]);
+ assert.deepEqual(result.priority.map(x=>x.screening.percent),[100,50]);
+ assert.ok(result.priority.every(x=>x.status==="unverified"&&x.row.acquisition_evidence.auction_screen.status==="unverified"));
+ assert.deepEqual(ids(result.remaining),["below","prohibited","outside","noVal"]);
+ assert.deepEqual(ids(screenFinancialMatches(rows,0,200000,10000).rows),["verified"]);
+ assert.deepEqual(prioritizeSaleVerification(rows,0,200000,1000000).priority,[]);
+ assert.deepEqual(ids(rows),["below","near","auction","high","ambiguous","prohibited","outside","noVal","verified"]);
+});
+test("a whole unverified market can have a short review queue, not zero analytical leads",()=>{
+ const pending=Array.from({length:339},(_,i)=>({...deals[0],property_id:String(i),property_type:"Single Family",
+  address:"Address "+i,downside_net:i<3?10000-i*2000:100,acquisition_evidence:{...deals[0].acquisition_evidence,auction_screen:undefined}}));
+ const queue=prioritizeSaleVerification(pending,0,200000,10000);
+ assert.equal(queue.priority.length,3);assert.equal(queue.remaining.length,336);
+ assert.equal(screenFinancialMatches(pending,0,200000,10000).rows.length,0);
 });
