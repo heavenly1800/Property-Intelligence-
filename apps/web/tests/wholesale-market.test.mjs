@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { matchPath } from "react-router-dom";
 import { canManageAcquisition, crmPropertyPath, safeListingLink, savedAnalysisPath, savedAnalysisPattern } from "../src/pages/wholesaleAnalysisModel.ts";
-import { defaultFilters, preferredNegotiationNet, prioritizeSaleVerification, rankByMatch, screenFinancialMatches, resultPage, resultState, selectOpportunities, sellerMotivation, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
+import { defaultFilters, preferredNegotiationNet, prioritizeSaleVerification, planExaPriorityResearch, rankByMatch, screenFinancialMatches, resultPage, resultState, selectOpportunities, sellerMotivation, summarizeMarket, summarizeSaleCoverage } from "../src/pages/wholesaleMarketModel.ts";
 
 const deals = [
   { property_id: "a", acquisition_evidence: { auction_screen: {status:"non_auction_reported",source:"fixture",observation:"Explicit non-auction"}, transactions: [], price_warnings: [], indicators: [] }, address: "22 Main St", category: "Meets target provisionally", asking_price: 108000,
@@ -267,4 +267,27 @@ test("a whole unverified market can have a short review queue, not zero analytic
  const queue=prioritizeSaleVerification(pending,0,200000,10000);
  assert.equal(queue.priority.length,3);assert.equal(queue.remaining.length,336);
  assert.equal(screenFinancialMatches(pending,0,200000,10000).rows.length,0);
+});
+
+test("an Akron-style cache reports actual screened properties even when no sale methods are verified",()=>{
+ const rows=Array.from({length:339},(_,i)=>({...deals[0],property_id:String(i),property_type:"Single Family",
+  acquisition_evidence:{...deals[0].acquisition_evidence,auction_screen:undefined},market_value_proxy:i===338?null:180000}));
+ const result={...snapshot,listing_count:500,screened:339,rows};
+ assert.deepEqual(summarizeSaleCoverage(result),{analyzed:339,nonAuctionReported:0,unverified:339,auction:0,valuationProxy:338});
+ assert.equal(screenFinancialMatches(rows,0,200000,10000).rows.length,0);
+ assert.equal(summarizeSaleCoverage({...result,rows:[...rows,deals[0],deals[1]]}).nonAuctionReported,1);
+ assert.equal(summarizeSaleCoverage({...result,rows:[...rows,deals[0],deals[1]]}).auction,1);
+});
+test("one explicit source batch can cover the priority page and cannot include auctions, verified rows or duplicates",()=>{
+ const rows=Array.from({length:20},(_,i)=>({...deals[0],property_id:String(i),property_type:"Single Family",
+  address:"Address "+i,acquisition_evidence:{...deals[0].acquisition_evidence,auction_screen:undefined}}));
+ const queue=prioritizeSaleVerification(rows,0,200000,10000).priority;
+ const withUnsafe=[{...queue[0],row:deals[1]}, {...queue[0],row:deals[0]},...queue,queue[0]];
+ assert.equal(planExaPriorityResearch(withUnsafe,500).length,12);
+ assert.equal(planExaPriorityResearch(withUnsafe,3).length,3);
+ assert.equal(planExaPriorityResearch(withUnsafe,null).length,0);
+ assert.equal(planExaPriorityResearch(withUnsafe,0).length,0);
+ assert.ok(planExaPriorityResearch(withUnsafe,500,new Set([queue[0].row.property_id])).every(row=>row.property_id!==queue[0].row.property_id));
+ const firstPage=queue.slice(0,3);
+ assert.deepEqual(ids(planExaPriorityResearch(firstPage,500)),ids(firstPage.map(item=>item.row)));
 });
