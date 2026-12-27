@@ -59,7 +59,7 @@ export default function PropertyCard({
         <hr />
 
         <h3>
-          Opportunity Evaluation
+          Deal score
         </h3>
 
         {(!hideZeroValues || property.opportunity_score !== 0) && <h1>
@@ -69,13 +69,13 @@ export default function PropertyCard({
         <p>
           Strategy:
           {" "}
-          {property.strategy ?? "Use Deal Strategy analysis"}
+          {property.strategy ?? "Check deal options"}
         </p>
 
-        {(!hideZeroValues || property.confidence !== 0) && <p>Evidence confidence: {property.confidence == null ? "Insufficient data" : `${property.confidence}%`}</p>}
+        {(!hideZeroValues || property.confidence !== 0) && <p>Confidence in available data: {property.confidence == null ? "Insufficient data" : `${property.confidence}%`}</p>}
 
         <p>
-          Next Action:
+          Next step:
           {" "}
           {property.next_action ?? "Analyze"}
         </p>
