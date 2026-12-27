@@ -2,6 +2,15 @@ import type { AcquisitionEvidence, ResearchDraft } from "./wholesaleAcquisitionM
 
 export type Budget = { reserved: number; cap: number; remaining: number; live_enabled: boolean; live_searches_remaining?: number | null; scan_allowed?: boolean };
 
+export type RepairEstimateEvidence = {
+  version: string; profile: string; effective_date: string; basis: string; bathroom_count_assumed: boolean;
+  description_available?: boolean; rate_profile_match?: string; rate_source?: string;
+  listing_repair_claims?: { category: string; source: string; observation: string; quantity?: number | null; quantity_unit?: string | null;
+    estimated_allowance?: number | null; basis?: string; additional_allowance?: number | null }[];
+  unpriced_or_unquantified_claims?: { category: string; source: string; observation: string; reason: string }[];
+  planning_allowance?: number; additional_allowance?: number; repair_contingency_cost?: number; scope_verification_required?: boolean;
+};
+
 export type Deal = {
   strategy_analysis?: Partial<Record<ScenarioName, StrategyAnalysis>>;
   acquisition_evidence?: AcquisitionEvidence;
@@ -52,7 +61,7 @@ export type Deal = {
   evidence_score_components?: Record<string, number>;
   arv_verification_status?: string;
   rehab_estimate_basis?: string;
-  rehab_estimate_evidence?: { version: string; profile: string; effective_date: string; basis: string; bathroom_count_assumed: boolean };
+  rehab_estimate_evidence?: RepairEstimateEvidence;
   rehab_assumption?: number;
   rehab_scenarios?: { conservative: number; central: number; optimistic: number };
   sold_comp_count: number;
@@ -90,7 +99,7 @@ export type ResearchListing = {
 };
 export type ScannerAssumptions = {
   property_type?: ProviderPropertyType;
-  max_price: number; repair: number; auto_repair?: boolean; holding: number; buy_rate: number;
+  max_price: number; repair: number; auto_repair?: boolean; repair_catalog_revision?: string; holding: number; buy_rate: number;
   resale_rate: number; investor_margin: number; own_cost: number; target_fee: number; buyer_contingency_rate?: number;
   strategy?: WholesaleStrategy | null;
 };

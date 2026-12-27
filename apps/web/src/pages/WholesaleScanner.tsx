@@ -15,7 +15,7 @@ import { marketDiscoveryPath } from "./marketDiscoveryModel";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
-import { OptimizationDetails, SimpleDealGuidance } from "./WholesaleOptimization";
+import { OptimizationDetails, SimpleDealGuidance, RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
 import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, auctionStatus, isScreenableSale, eligibilityOptions, exclusionOptions,
   negotiationWithinPreference, strategyStatuses } from "./wholesaleAcquisitionModel";
@@ -35,7 +35,7 @@ import { investmentStrategies } from "./investmentStrategyModel";
 import type { InvestmentStrategy, InvestmentInputs } from "./investmentStrategyModel";
 import "./WholesaleScanner.css";
 
-const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type">, string> = {
+const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type" | "repair_catalog_revision">, string> = {
   max_price: "Maximum asking price ($)", repair: "Repair budget you enter ($)", holding: "Buyer costs while owning or borrowing ($)",
   buy_rate: "Buyer closing costs (%)", resale_rate: "Costs to sell again (%)", investor_margin: "Buyer’s target profit (% of value)",
   own_cost: "Your own deal expenses ($, optional)", buyer_contingency_rate: "Buyer’s extra-cost buffer (% of other costs)", target_fee: "Your profit goal ($, optional)",
@@ -135,6 +135,19 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
       {technical && <p className="scanner-muted">{acquisition.financial}</p>}
       {listed && technical && <p className="scanner-muted">Listed assignment · last seen {strategy.reference_last_seen_on ?? "unavailable"} · {strategy.reference_status.replaceAll("_", " ")}</p>}
     </div>
+    <div className="scanner-profit-summary">
+      <span>Your estimated profit after expenses</span>
+      <strong>{estimate ? usd(estimate.profitEstimate) : listed ? "Not enough information" : usd(match.central)}</strong>
+      {estimate && <>
+        <p>Possible profit: <b>{usd(estimate.profitLow)} – {usd(estimate.profitHigh)}</b></p>
+        <p>Suggested offer: <b>{usd(estimate.sellerRecommended)}</b><br />
+          Offer range: {usd(estimate.sellerLow)} – {usd(estimate.sellerHigh)}</p>
+        <small>Based on the estimated home value and a price that leaves room for the buyer’s target profit. We don’t know what the seller will accept. Actual repairs, costs and resale price can change your profit.</small>
+      </>}
+      {!estimate && <small>{listed ? "Check the listing and deal assumptions for a supported offer range." : "Based on the asking price. No supported negotiated price range is available."}</small>}
+    </div>
+    {technical && <details><summary>Profit calculations at your largest allowed discount</summary>
+      <p>Lower-value estimate: {usd(match.conservative)} · Middle-value estimate: {usd(match.central)}</p></details>}
     <ListingPhotoAvailability row={row} />
     <div className="facts-card">
       <strong>{conditionLabel(row)}</strong>
@@ -155,19 +168,6 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
       <div><span>Similar sold homes</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
         {row.comparable_evidence_score != null && ` · ${row.comparable_evidence_score}/100`}</strong></div>
     </div>
-    <div className="scanner-profit-summary">
-      <span>Your estimated profit after expenses</span>
-      <strong>{estimate ? usd(estimate.profitEstimate) : listed ? "Not enough information" : usd(match.central)}</strong>
-      {estimate && <>
-        <p>Possible profit: <b>{usd(estimate.profitLow)} – {usd(estimate.profitHigh)}</b></p>
-        <p>Suggested offer: <b>{usd(estimate.sellerRecommended)}</b><br />
-          Offer range: {usd(estimate.sellerLow)} – {usd(estimate.sellerHigh)}</p>
-        <small>Based on the estimated home value and a price that leaves room for the buyer’s target profit. We don’t know what the seller will accept. Actual repairs, costs and resale price can change your profit.</small>
-      </>}
-      {!estimate && <small>{listed ? "Check the listing and deal assumptions for a supported offer range." : "Based on the asking price. No supported negotiated price range is available."}</small>}
-    </div>
-    {technical && <details><summary>Profit calculations at your largest allowed discount</summary>
-      <p>Lower-value estimate: {usd(match.conservative)} · Middle-value estimate: {usd(match.central)}</p></details>}
     <p><strong>{motivation.signals.length ? "Signs the seller may negotiate" : "No clear signs the seller may negotiate"}</strong>{motivation.signals.length ? " · " + motivation.signals.map(signal => signal.label).join(" · ") : ""}</p>
     {motivation.signals.length > 0 && <details open={technical}><summary>Why the seller might negotiate{technical ? ` (${motivation.score}/100 evidence points)` : ""}</summary>
       <ul>{motivation.signals.map(signal => <li key={signal.label}>{signal.label} · {signal.source} · {signal.observation}</li>)}</ul>
@@ -178,7 +178,7 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
       <details><summary>Estimated home value and offer price</summary>
         <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>}
     {row.rehab_scenarios && <p className="scanner-muted">{row.rehab_estimate_evidence ? "Estimated repair costs" : "Repair budget estimate"} · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
-    {row.rehab_estimate_evidence && <details><summary>Why this repair estimate?</summary><p>{row.rehab_estimate_evidence.profile} · {row.rehab_estimate_evidence.effective_date}</p><p>{row.rehab_estimate_evidence.basis}</p></details>}
+    {row.rehab_estimate_evidence && <details><summary>Why this repair estimate?</summary><RepairSourceExplanation evidence={row.rehab_estimate_evidence} technical={technical} /></details>}
     {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
     {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Not enough similar sales. Check the possible resale price before making an offer.</p>}
     <details open={technical}>

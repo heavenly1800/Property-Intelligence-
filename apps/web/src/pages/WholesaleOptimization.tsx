@@ -1,8 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { hypotheticalDraft, optimizationMoney, optimizationShortfall, optimizationThreshold, percent, scenarioNames, usd } from "./wholesaleAnalysisModel";
-import type { Optimization, UnderwritingDraft, UnderwritingResult } from "./wholesaleAnalysisModel";
+import type { Optimization, UnderwritingDraft, UnderwritingResult, RepairEstimateEvidence } from "./wholesaleAnalysisModel";
 import { StrategyResults } from "./WholesaleStrategy";
+
+export function RepairSourceExplanation({ evidence, technical = false }: { evidence: RepairEstimateEvidence; technical?: boolean }) {
+  if (evidence.description_available === undefined) return <>
+    <p>{evidence.profile} · {evidence.effective_date}</p><p>{evidence.basis}</p>
+  </>;
+  const priced = evidence.listing_repair_claims ?? [];
+  const unknown = evidence.unpriced_or_unquantified_claims ?? [];
+  return <>
+    <p>{!evidence.description_available ? "No listing description was available. We estimated a general repair budget." : !priced.length && !unknown.length ?
+      "The listing does not describe specific repairs. We still include a general repair budget." : "The listing describes the following work. These statements have not been verified:"}</p>
+    {priced.length > 0 && <ul>{priced.map((item,index) => <li key={index}>
+      {item.observation}: {item.estimated_allowance == null ? "Quote needed" : usd(item.estimated_allowance)}
+      {item.additional_allowance === 0 && item.estimated_allowance != null ? " (already included in the general budget)" : ""}
+      {item.quantity == null && item.estimated_allowance != null ? " (minimum cost only; amount of work unknown)" : ""}
+      {technical && item.basis && <small> · {item.basis}</small>}
+    </li>)}</ul>}
+    {unknown.length > 0 && <p><strong>Needs checking:</strong> {unknown.map(item => item.observation).filter((value,index,all)=>all.indexOf(value)===index).join("; ")}.</p>}
+    {evidence.planning_allowance != null && <p>General repair budget: {usd(evidence.planning_allowance)}
+      {evidence.additional_allowance ? ` + ${usd(evidence.additional_allowance)} for extra listed work` : ""}
+      {evidence.repair_contingency_cost ? ` + ${usd(evidence.repair_contingency_cost)} for unexpected repair costs` : ""}.</p>}
+    <p>Cost source: {evidence.profile} ({evidence.rate_profile_match ?? "rate source unknown"}), {evidence.effective_date}. These are estimated material and labor costs, not confirmed contractor quotes.</p>
+    {technical && <p>{evidence.rate_source}</p>}
+    {evidence.scope_verification_required && <p className="wholesale-warning">Some repairs may cost more than this estimate. Confirm the work and get quotes before making an offer.</p>}
+    {evidence.bathroom_count_assumed && <p>One bathroom was assumed because the listing did not give a count.</p>}
+  </>;
+}
 
 const criteriaLabels: Record<string, string> = {
   net_income: "Net wholesale income",

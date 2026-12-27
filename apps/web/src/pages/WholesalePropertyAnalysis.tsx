@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { useWholesaleMarket, WholesaleViewToggle } from "../context/WholesaleMarketSession";
 import { RehabilitationControls, UnderwritingControls } from "./WholesaleUnderwritingControls";
-import WholesaleOptimization from "./WholesaleOptimization";
+import WholesaleOptimization, { RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyResults } from "./WholesaleStrategy";
 import WholesaleDueDiligence from "./WholesaleDueDiligence";
 import WholesalePhotoEvidence from "./WholesalePhotoEvidence";
@@ -155,8 +155,7 @@ function RepairAssumptionDetails({ row, result, draft }: { row: Deal; result: Un
         <ul>{result.rehab.items.map((item, index) => <li key={index}>{item.category} · {usd(item.low)}–{usd(item.high)}</li>)}</ul>
         <p>Central itemized subtotal {usd(result.rehab.subtotals.central)} + repair-scope contingency {usd(result.rehab.contingencies.central)}.</p>
       </> : automatic ? <>
-        <p>Automatic screening allowance: {automatic.profile} · Effective {automatic.effective_date}.</p>
-        <p>{automatic.basis}</p>{automatic.bathroom_count_assumed && <p>Bathroom count was unavailable; one bath was assumed for screening.</p>}
+        <RepairSourceExplanation evidence={automatic} />
       </> : basis === "bundled_assumption" ? <p>Based on your repair budget of {usd(draft.rehab_allowance)}. We use a range of cautious, middle and more favorable estimates.</p> :
         <p>The current calculation has not returned a priced rehabilitation assumption.</p>}
     <p>These are estimates, not contractor quotes or an inspection. We cannot see hidden damage or areas without photos.</p>
