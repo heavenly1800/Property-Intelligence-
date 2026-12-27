@@ -1,0 +1,6 @@
+.buyer-research-panel { margin-block: 14px; }
+.buyer-research-actions { display:flex; flex-wrap:wrap; gap:10px; margin-block:12px; }
+.buyer-research-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; margin-block:12px; }
+.buyer-research-panel details { padding-block:14px 0; border-top:1px solid #d7e4e6; }
+.buyer-research-panel summary { font-weight:600; cursor:pointer; }
+.buyer-research-panel a.wholesale-button { display:inline-flex; align-items:center; text-decoration:none; }
