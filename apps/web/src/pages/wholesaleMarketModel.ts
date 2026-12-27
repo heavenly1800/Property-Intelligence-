@@ -1,6 +1,6 @@
 import type { Deal, ScanResult, ScenarioName } from "./wholesaleAnalysisModel.ts";
 import { minimumIncomeMatchPercent, preferredSellerPrice } from "./wholesaleAnalysisModel.ts";
-import { assessAcquisition, auctionStatus, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
+import { assessAcquisition, auctionStatus, isScreenableSale, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
 import type { Exclusion } from "./wholesaleAcquisitionModel.ts";
 
 import { conditionPriority, matchesCondition, type ConditionFilter, type ReviewedConditionLookup } from "./wholesaleConditionModel.ts";
@@ -99,8 +99,8 @@ export function screenFinancialMatches(
 }
 
 /** The only public path into qualifying matches is screenFinancialMatches.
- * This shared calculation can prioritize unverified listing research but may
- * never grant eligibility or promote a cached price to an actual asking price. */
+ * This shared calculation prioritizes unknown sale-term research separately.
+ * Likely conventional matches are assumptions, not verified asking prices. */
 function evaluateFinancialScreen(
   rows: Deal[], minimum: number, maximum: number, target: number,
   exclusions: readonly Exclusion[], strategyMode: "listed_assignment" | "investor_value" | undefined,
@@ -116,7 +116,7 @@ function evaluateFinancialScreen(
     }
     const saleMethod = auctionStatus(row);
     if (saleMethod === "auction") { rejected.auction++; continue; }
-    if ((purpose === "verified" && saleMethod !== "non_auction_reported") ||
+    if ((purpose === "verified" && !isScreenableSale(row)) ||
         (purpose === "verification_queue" && saleMethod !== "unverified")) { rejected.unverifiedSale++; continue; }
     const assessment = assessAcquisition(row, exclusions);
     const restrictiveTerms = row.acquisition_evidence?.transactions.some(item =>
@@ -331,6 +331,7 @@ export function summarizeSaleCoverage(result: ScanResult) {
   return {
     analyzed: rows.length,
     nonAuctionReported: rows.filter(row => auctionStatus(row) === "non_auction_reported").length,
+    likelyNonAuction: rows.filter(row => auctionStatus(row) === "likely_non_auction").length,
     unverified: rows.filter(row => auctionStatus(row) === "unverified").length,
     auction: rows.filter(row => auctionStatus(row) === "auction").length,
     valuationProxy: research ? 0 : result.rows.filter(row => row.market_value_proxy != null).length,

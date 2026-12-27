@@ -16,7 +16,7 @@ import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
 import { OptimizationDetails } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
-import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, auctionStatus, eligibilityOptions, exclusionOptions,
+import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, auctionStatus, isScreenableSale, eligibilityOptions, exclusionOptions,
   negotiationWithinPreference, strategyStatuses } from "./wholesaleAcquisitionModel";
 import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
@@ -54,14 +54,14 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
   const coverage = summarizeSaleCoverage(result);
   const metrics = research ? [
     ["Listings retrieved", summary.retrieved], ["Research listings reviewed", coverage.analyzed],
-    ["Non-auction terms reported", coverage.nonAuctionReported], ["Awaiting sale-term evidence", coverage.unverified],
+    ["Non-auction terms reported", coverage.nonAuctionReported], ["Likely conventional", coverage.likelyNonAuction], ["Awaiting sale-term evidence", coverage.unverified],
     ["RentCast requests remaining", budget?.remaining ?? summary.remaining],
   ] as const : [
     ["Listings retrieved", summary.retrieved], ["Properties financially screened", coverage.analyzed],
-    ["Provisional valuation estimates", coverage.valuationProxy], ["Non-auction terms reported", coverage.nonAuctionReported],
+    ["Provisional valuation estimates", coverage.valuationProxy], ["Non-auction terms reported", coverage.nonAuctionReported], ["Likely conventional", coverage.likelyNonAuction],
     ["Awaiting sale-term evidence", coverage.unverified], ["RentCast requests remaining", budget?.remaining ?? summary.remaining],
   ] as const;
-  const confirmedRows = result.rows.filter(row => auctionStatus(row) === "non_auction_reported");
+  const confirmedRows = result.rows.filter(isScreenableSale);
   const isListed = result.underwriting_inputs?.strategy?.mode === "listed_assignment" ||
     result.rows.some(row => row.strategy_analysis?.central?.mode === "listed_assignment");
   const listed = isListed && !research ? summarizeListedStrategy(confirmedRows) : null;
@@ -75,7 +75,7 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
     </div>)}</dl>
     {listed && <details open={technical}>
       <summary>Listed-assignment negotiation screen</summary>
-      <p>{listed.both} of {listed.total} within preference in both bands. Only listings with reported non-auction sale terms are counted here; the priority research queue below includes selected unverified candidates.</p>
+      <p>{listed.both} of {listed.total} within preference in both bands. Includes reported and likely conventional sales. Named-contact assumptions are not confirmed sale terms.</p>
       <div className="wholesale-table"><table>
         <thead><tr><th scope="col">Financial outcome</th><th scope="col">Conservative</th><th scope="col">Central</th></tr></thead>
         <tbody>{strategyStatuses.map(status => <tr key={status}>
@@ -86,7 +86,7 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
     </details>}
     {!research && <details open={technical && !isListed}>
       <summary>Downside / at-ask screen</summary>
-      <p className="scanner-muted">{confirmedRows.length} screened listings have reported non-auction terms. Each has one downside / at-ask category.</p>
+      <p className="scanner-muted">{confirmedRows.length} screened listings have reported or likely conventional terms. Each has one downside / at-ask category.</p>
       <dl className="scanner-metrics">{categories.map(category => <div key={category}>
         <dt>{category}</dt><dd>{confirmedRows.filter(row => row.category === category).length}</dd>
       </div>)}</dl>
@@ -205,7 +205,7 @@ function OpportunityCard({ row, result, exclusions, match, technical, children, 
         {comp.valuation_weight != null && <> · {percent(comp.valuation_weight * 100)} weight</>}
       </p>)}
     </details>
-    <p className="scanner-muted">Non-auction sale method: {row.acquisition_evidence?.auction_screen?.observation ?? "Source reported."}{row.acquisition_evidence?.auction_screen?.checked_on && <> · Reviewed {row.acquisition_evidence.auction_screen.checked_on}</>}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> · <a href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!} target="_blank" rel="noreferrer">Sale terms source</a></>}</p>
+    <p className="scanner-muted">{auctionStatus(row) === "likely_non_auction" ? <><strong>Likely conventional sale (assumed).</strong> Named listing contact; confirm sale method and full price before making an offer.</> : <>Non-auction sale method: {row.acquisition_evidence?.auction_screen?.observation ?? "Source reported."}</>}{row.acquisition_evidence?.auction_screen?.checked_on && <> · Reviewed {row.acquisition_evidence.auction_screen.checked_on}</>}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> · <a href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!} target="_blank" rel="noreferrer">Sale terms source</a></>}</p>
     <div className="scanner-card-actions">{children}</div>
   </article>;
 }
@@ -330,7 +330,7 @@ export default function WholesaleScanner() {
       <h1>Market snapshot unavailable</h1><p>Open a property from a market search in this tab.</p>
       <Link to={scannerPath}>Return to market scanner</Link>
     </main>;
-    if (auctionStatus(row) !== "non_auction_reported") return <main className="acquisition-workspace">
+    if (!isScreenableSale(row)) return <main className="acquisition-workspace">
       <h1>Listing not eligible for analysis</h1><p>{auctionStatus(row) === "auction" ? "Auction or bid-based listing excluded." : "Non-auction sale terms have not been established."}</p>
       <Link to={scannerPath}>Return to market scanner</Link>
     </main>;
@@ -348,7 +348,8 @@ export default function WholesaleScanner() {
   const marketListings = researchResult ? (result?.research_rows ?? []) : (result?.rows ?? []);
   const auctionExcluded = marketListings.filter(row => auctionStatus(row) === "auction");
   const pendingSaleTerms = marketListings.filter(row => auctionStatus(row) === "unverified");
-  const verifiedResearch = (result?.research_rows ?? []).filter(row => auctionStatus(row) === "non_auction_reported");
+  const likelySales = marketListings.filter(row => auctionStatus(row) === "likely_non_auction");
+  const verifiedResearch = (result?.research_rows ?? []).filter(isScreenableSale);
   const saleReviewQueue = prioritizeSaleVerification(result?.rows ?? [], minimumPrice,
     Math.min(inputs.max_price, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
   const reviewedSalePage = resultPage(saleReviewQueue.priority, saleReviewPage, 12);
@@ -483,8 +484,8 @@ export default function WholesaleScanner() {
       <MarketSummary result={result} budget={budget} technical={technicalView} />
       <section className="command-card" aria-label="Auction eligibility">
         <strong>Auction eligibility check</strong>
-        <p>{auctionExcluded.length} auction or suspected bid listings excluded · {pendingSaleTerms.length} held for missing non-auction evidence.</p>
-        <p className="scanner-muted">Only listings with explicit non-auction sale-method evidence or a recent source-linked review can enter the results. A generic Standard label or blank remarks is not proof. The source's reported sale method is not a guarantee of current written terms.</p>
+        <p>{auctionExcluded.length} auction or suspected bid listings excluded · {likelySales.length} likely conventional sales · {pendingSaleTerms.length} held for missing sale evidence.</p>
+        <p className="scanner-muted">A named listing agent, brokerage or owner with no auction, foreclosure or price warnings is treated as likely conventional and can qualify financially. A generic Standard label alone is not enough. Confirm sale terms before making an offer.</p>
         {auctionExcluded.length > 0 && <details><summary>Excluded auction evidence ({auctionExcluded.length})</summary><ul>{auctionExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "Auction or bidding terms reported."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
         {!researchResult && pendingSaleTerms.length > 0 && <>
           <p role="status"><strong>{saleReviewQueue.priority.length} priority checks</strong> of {pendingSaleTerms.length} listings awaiting sale terms. These would pass the current financial and transaction screen <em>if</em> the cached advertised amount is confirmed as a genuine asking price.</p>
@@ -521,7 +522,7 @@ export default function WholesaleScanner() {
         })}</div>
         {!verifiedResearch.some(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price) && <EmptyState message="No research listings fit these price bounds in the cached snapshot." />}
       </section> : strategyView !== "wholesale" ? <InvestmentStrategyWorkspace
-        key={JSON.stringify([strategyView, result.city, result.state, result.screened_at])} rows={result.rows.filter(row => auctionStatus(row) === "non_auction_reported")} mode={strategyView}
+        key={JSON.stringify([strategyView, result.city, result.state, result.screened_at])} rows={result.rows.filter(isScreenableSale)} mode={strategyView}
         assumptions={lastAssumptions} minimum={minimumPrice} maximum={inputs.max_price} technical={technicalView}
         inputs={investmentInputs[strategyView] ?? {}}
         onApply={(key, values) => setInvestmentInputs(current => ({ ...current, [strategyView]: { ...current[strategyView], [key]: values } }))} />
@@ -608,7 +609,7 @@ export default function WholesaleScanner() {
         </div>
         </details>
 
-        {!matchingRows.length && <EmptyState message={saleReviewQueue.priority.length ? `No verified matching opportunities yet. ${saleReviewQueue.priority.length} financially plausible listings have been prioritized above for sale-term checks. They are not eligible deals until verified.` : "No eligible matching opportunities under the current assumptions. Review the sale-term and financial screening breakdown above."} />}
+        {!matchingRows.length && <EmptyState message={saleReviewQueue.priority.length ? `No matching reported or likely conventional opportunities yet. ${saleReviewQueue.priority.length} financially plausible listings have been prioritized above for sale-term checks. These still need sale-term evidence.` : "No eligible matching opportunities under the current assumptions. Review the sale-term and financial screening breakdown above."} />}
         {matchingRows.length > 0 && !visible.length && <div className="command-card scanner-empty">
           <EmptyState message="No opportunities match these filters." />
           {acquisitionView === "recommended" && counts.recommended === 0 && <>

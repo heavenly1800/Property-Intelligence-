@@ -15,7 +15,7 @@ import BuyerResearchPanel from "../components/property-detail/BuyerResearchPanel
 import SellerNegotiationEvidence from "../components/property-detail/SellerNegotiationEvidence";
 import { listingRepresentationLabel } from "./wholesaleConditionModel";
 import { applyPhotoRepairRange } from "./wholesalePhotoEvidenceModel";
-import type { Exclusion } from "./wholesaleAcquisitionModel";
+import { auctionStatus, type Exclusion } from "./wholesaleAcquisitionModel";
 import { initialDraft, initialMatchedDraft, matchingNegotiationPrice, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd, withScenarioSellerPrice } from "./wholesaleAnalysisModel";
 import type { Comp, Deal, ScanResult, ScannerAssumptions, ScenarioName, UnderwritingDraft, UnderwritingOutcome, UnderwritingResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 import { buyerCostBreakdown, comparableAddressLink, comparableEvidenceFit, maxNegotiatedSellerPrice, scenarioMoneyRange,
@@ -282,6 +282,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       </div></div>
       <div className="wholesale-workspace-actions"><WholesaleViewToggle />{actions}</div>
     </header>
+    {auctionStatus(row) === "likely_non_auction" && <p className="command-card wholesale-warning" role="status"><strong>Likely conventional sale (assumed).</strong> Named listing contact, no reported auction or foreclosure evidence. Underwriting is provisional; confirm the full purchase price, sale method and assignment terms before making an offer.</p>}
 
     <section className="command-card decision-panel" aria-labelledby="wholesale-summary" aria-busy={pending}>
       <h2 id="wholesale-summary">{usesMatchPrice ? "Matched negotiation scenario" : atAsk ? "Asking-price scenario" : "Negotiated underwriting scenario"}</h2>
