@@ -36,3 +36,10 @@ test("fractional and unreliable full purchase prices cannot be ranked", () => {
   assert.equal(assessInvestment({ ...row, acquisition_evidence: { price_warnings: ["pricing uncertain"], transactions: [] } }, "flip", {}, costs, 15).score, null);
   assert.equal(assessInvestment({ ...row, acquisition_evidence: { price_warnings: [], transactions: [{ kind: "fractional", certainty: "explicit" }] } }, "flip", {}, costs, 15).score, null);
 });
+test("alternate investment strategy respects reserve input without charging purchase price", () => {
+  const result = assessInvestment(row, "flip", {}, {...costs, buyer_contingency_rate: .1}, 15);
+  assert.equal(Math.round(result.basis), 135200);
+  assert.equal(Math.round(result.profit), 12480);
+  const rental = assessInvestment(row, "rent", { rent: 1200, expenses: 400, renovation: 20000 }, {...costs, buyer_contingency_rate: .1}, 8);
+  assert.equal(Math.round(rental.basis), 124200);
+});

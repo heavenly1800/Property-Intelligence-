@@ -218,3 +218,10 @@ test("motivation uses only attributed listing signals and does not double count 
   assert.equal(sellerMotivation(deals[0]).score, 0);
   assert.deepEqual(ids(selectOpportunities([deals[1], base], { ...defaultFilters, sort: "motivation" })), ["signals", "b"]);
 });
+
+test("rounded investor-value display cannot promote a below-50% or zero net deal",()=>{
+ const rounded={...deals[0],property_id:"rounded",property_type:"Single Family",downside_net:5000,screened_net_exact:{conservative:4999.60,central:10000,optimistic:12000}};
+ const positive={...rounded,property_id:"positive",downside_net:0,screened_net_exact:{conservative:0.49,central:200,optimistic:500}};
+ assert.equal(screenFinancialMatches([rounded],0,250000,10000).rows.length,0);
+ assert.equal(screenFinancialMatches([positive],0,250000,0).rows.length,1);
+});
