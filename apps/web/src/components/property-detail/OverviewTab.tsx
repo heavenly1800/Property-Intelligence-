@@ -1,3 +1,6 @@
+import { canManageBuyers } from "../../pages/buyerDirectoryModel";
+import { useAuth } from "../../context/AuthContext";
+import { Link } from "react-router-dom";
 import BuyerMatchesCard from "./BuyerMatchesCard";
 import type { Property } from "../../types/property";
 import type { BuyerMatch, BuyerMatchResult } from "../../services/buyerService";
@@ -42,6 +45,7 @@ export default function OverviewTab({
   onRefreshProperty,
   onGenerateOffer,
 }: OverviewTabProps) {
+  const { role } = useAuth();
   return (
     <div className="overview-content">
       <div className="overview-actions">
@@ -53,13 +57,13 @@ export default function OverviewTab({
           {researching ? "Running Research..." : research || property.research_quality_score != null ? "Run Research Again" : "Run Research"}
         </button>
 
-        <button
+        {canManageBuyers(role) ? <Link className="workspace-action success" to={`/buyers?property=${encodeURIComponent(property.property_id)}`}>Match private buyer criteria</Link> : <button
           onClick={onFindBuyers}
           disabled={loadingBuyers}
           className="workspace-action success"
         >
           {loadingBuyers ? "Searching..." : "Find Buyers"}
-        </button>
+        </button>}
 
         <button className="workspace-action neutral" onClick={onGenerateOffer}>
           Generate Offer
