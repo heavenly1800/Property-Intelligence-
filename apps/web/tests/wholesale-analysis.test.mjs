@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { matchPath } from "react-router-dom";
 import {
-  analysisPath, analysisPattern, initialDraft, initialMatchedDraft, matchingNegotiationPrice, withScenarioSellerPrice, preferredSellerPrice, restoreMarketValues, scanAssumptions, scannerDefaults,
+  analysisPath, analysisPattern, initialDraft, initialMatchedDraft, matchingNegotiationPrice, negotiatedProfitEstimate, negotiationProfitWindow, withScenarioSellerPrice, preferredSellerPrice, restoreMarketValues, scanAssumptions, scannerDefaults,
   selectedComparables, selectedDeal, hypotheticalDraft, scenarioNames, optimizationShortfall, optimizationThreshold,
 } from "../src/pages/wholesaleAnalysisModel.ts";
 
@@ -88,7 +88,7 @@ test("automatic scanner rehab is carried into the detail model, not replaced by 
   assert.equal(assumptions.auto_repair, true);
 });
 
-test("matched detail opens at hypothetical negotiated floor and preserves original asking-price comparison", () => {
+test("matched detail opens at the midpoint of the supported negotiating window and preserves original asking-price comparison", () => {
   const inputs = scanAssumptions({ ...scannerDefaults, target_fee: 10_000, own_cost: 1500, buyer_contingency_rate: 0 });
   const engine = { mode: "listed_assignment", reference_asking_price: 120_000,
     max_buyer_acquisition_price: 97_000, max_seller_discount_pct: 25, wholesaler_expenses: 1_500,
@@ -102,16 +102,34 @@ test("matched detail opens at hypothetical negotiated floor and preserves origin
   const draft = initialMatchedDraft(row, inputs);
   assert.equal(draft.asking_price, 120_000);
   assert.equal(draft.rehab_allowance, 42_500);
-  assert.ok(Object.values(draft.scenarios).every(scenario => scenario.seller_price === 90_000));
+  assert.ok(Object.values(draft.scenarios).every(scenario => scenario.seller_price === 90_250));
+  assert.deepEqual(negotiatedProfitEstimate(row, inputs), {sellerLow:90000, sellerHigh:90500, sellerRecommended:90250, profitLow:16000, profitHigh:16500, profitEstimate:16250, buyerPrice:108000});
   const edited = { ...draft, scenarios: { ...draft.scenarios, central: { ...draft.scenarios.central, repair_override: 12345 } } };
   const atAsk = withScenarioSellerPrice(edited, null);
   assert.ok(Object.values(atAsk.scenarios).every(scenario => scenario.seller_price === null));
   assert.equal(atAsk.scenarios.central.repair_override, 12345);
-  assert.equal(draft.scenarios.central.seller_price, 90_000);
+  assert.equal(draft.scenarios.central.seller_price, 90_250);
+  assert.equal(negotiatedProfitEstimate({ ...row, market_value_low: null }, inputs), null);
+  assert.equal(negotiatedProfitEstimate(row, { ...inputs, target_fee:12_000 }), null);
+  assert.equal(negotiatedProfitEstimate(row, { ...inputs, own_cost:2_000 }), null);
   assert.equal(matchingNegotiationPrice({ ...row, market_value_low: null }, inputs), null);
   assert.equal(matchingNegotiationPrice(row, { ...inputs, target_fee: 12_000 }), null);
   assert.equal(matchingNegotiationPrice(row, { ...inputs, own_cost: 2_000 }), null);
   assert.equal(matchingNegotiationPrice(row, { ...inputs, strategy: { ...inputs.strategy, max_seller_discount_rate: .15 } }), null);
+});
+
+test("profit window for $104,900 asking uses negotiated seller prices, not two valuation bands", () => {
+  const window = negotiationProfitWindow(104900, 25, 0, 0, 87218, 99655);
+  assert.equal(window.sellerLow, 78675);
+  assert.equal(window.sellerHigh, 87217.99);
+  assert.equal(window.sellerRecommended, 82946.5);
+  assert.equal(window.profitHigh, 20980);
+  assert.equal(window.profitLow, 12437.01);
+  assert.equal(window.profitEstimate, 16708.5);
+  assert.ok(window.sellerLow <= window.sellerRecommended && window.sellerRecommended <= window.sellerHigh);
+  assert.equal(negotiationProfitWindow(104900, 25, 20000, 0, 87218, 99655), null);
+  assert.equal(negotiationProfitWindow(104900, 25, 0, 0, null, 99655), null);
+  assert.equal(negotiationProfitWindow(104900, 25, 0, NaN, 87218, 99655), null);
 });
 
 test("new screen defaults to a 10% reserve and zero optional wholesaler cost, historical missing reserve remains zero", () => {
