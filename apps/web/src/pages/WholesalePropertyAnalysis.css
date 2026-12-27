@@ -73,3 +73,13 @@
   .wholesale-workspace .negotiation-hero, .seller-price-inputs { grid-template-columns: minmax(0, 1fr); }
   .negotiation-ask { border-left: 0; padding: 12px 0 0; border-top: 1px solid #b2ded8; }
 }
+
+.wholesale-workspace .diligence-checklist-items { display: grid; gap: 12px; }
+.wholesale-workspace .diligence-checklist-items > li { padding: 12px; border: 1px solid var(--pi-divider, #d0d5dd); border-radius: 8px; min-width: 0; }
+.wholesale-workspace .diligence-check { display: flex; align-items: flex-start; gap: .5rem; font-weight: 650; }
+.wholesale-workspace .diligence-check input { margin: 4px 0 0; flex: 0 0 auto; }
+.wholesale-workspace .diligence-checklist-items small { display: block; padding-inline-start: 1.4rem; color: var(--pi-muted, #475467); }
+.wholesale-workspace .diligence-evidence { padding-top: 6px; }
+.wholesale-workspace .diligence-evidence summary { font-size: .9rem; }
+.wholesale-workspace .diligence-evidence .wholesale-fields { grid-template-columns: minmax(0, 1fr); }
+.wholesale-workspace .diligence-evidence fieldset { margin: 0; }

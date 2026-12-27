@@ -127,6 +127,7 @@ class PropertyConditionAnalysisService:
                 "cost_assumption_version": RepairCostService.VERSION,
                 "review_status": "analysis_failed", "error_message": str(error.detail),
             })
+            await cls.aggregate(property_id)
             raise
         except Exception as error:
             PropertyMediaRepository.finish_analysis(property_id, media_id, "failed")
@@ -136,6 +137,7 @@ class PropertyConditionAnalysisService:
                 "cost_assumption_version": RepairCostService.VERSION,
                 "review_status": "analysis_failed", "error_message": "Invalid response or provider/storage failure.",
             })
+            await cls.aggregate(property_id)
             raise HTTPException(502, "Photo analysis failed safely. Try again later.") from error
 
     @classmethod
@@ -160,8 +162,12 @@ class PropertyConditionAnalysisService:
 
     @classmethod
     async def aggregate(cls, property_id: str):
-        analyses = [item for item in PropertyMediaAnalysisRepository.list_for_property(property_id) if item.get("analyzed_at")]
+        analyses = [item for item in PropertyMediaAnalysisRepository.list_for_property(property_id)
+                    if item.get("analyzed_at") and item.get("review_status") != "analysis_failed"]
         if not analyses:
+            # A failed re-analysis may leave old timestamp/cost fields in its
+            # upserted row; do not let failed or deleted evidence remain priced.
+            PropertyMediaAnalysisRepository.delete_summary(property_id)
             return None
         deduped, unknowns, repairs = {}, {}, {}
         for analysis in analyses:

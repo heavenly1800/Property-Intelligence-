@@ -185,10 +185,13 @@ export function acquisitionResults(rows: Deal[], minimum: number, maximum: numbe
       : assessAcquisition(row, exclusions).view === view)));
 }
 
-export const researchTopics = ["Listing identity and status", "Full purchase price", "Transaction type",
+const coreResearchTopics = ["Listing identity and status", "Full purchase price", "Transaction type",
   "Parcel and assessor information", "Ownership and seller authority", "Property characteristics",
   "Comparable sales", "Property condition", "Seller motivation evidence", "Contract assignability",
   "Other acquisition restrictions"] as const;
+export const researchTopics = [...coreResearchTopics, "Title and liens", "Comparable renovation condition",
+  "Property inspection", "Rehabilitation scope", "Transaction expenses", "Wholesaling requirements",
+  "End buyer suitability"] as const;
 export type ResearchTopic = typeof researchTopics[number];
 export const researchStates = ["Unknown", "Unverified", "Provisionally supported", "Verified by user",
   "Conflicting evidence", "Not applicable"] as const;
@@ -196,6 +199,42 @@ export type ResearchEntry = { status: typeof researchStates[number]; finding: st
 export type ResearchDraft = Partial<Record<ResearchTopic, ResearchEntry>>;
 export const emptyResearchEntry: ResearchEntry = { status: "Unknown", finding: "", reference: "" };
 export const RESEARCH_NOTE_PREFIX = "Acquisition due diligence";
+
+// These labels are also the nine accepted values in the saved-opportunity API.
+// Every automatic check requires the matching research findings, their sources,
+// and an explicit confirmation by the user; model estimates or copied facts
+// alone never mark a check as verified.
+export const diligenceChecklist = {
+  "Verify listing availability": ["Listing identity and status"],
+  "Verify ownership and title": ["Ownership and seller authority", "Title and liens"],
+  "Review comparable sales": ["Comparable sales"],
+  "Confirm comparable renovation condition": ["Comparable renovation condition"],
+  "Inspect property condition": ["Property inspection"],
+  "Verify rehabilitation scope": ["Rehabilitation scope"],
+  "Confirm transaction expenses": ["Transaction expenses"],
+  "Confirm applicable wholesaling and assignment requirements": ["Contract assignability", "Wholesaling requirements"],
+  "Identify an appropriate end buyer": ["End buyer suitability"],
+} as const satisfies Record<string, readonly ResearchTopic[]>;
+export type DiligenceItem = keyof typeof diligenceChecklist;
+export const diligenceItems = Object.keys(diligenceChecklist) as DiligenceItem[];
+
+export function researchEntryComplete(entry?: ResearchEntry): boolean {
+  return entry?.status === "Verified by user" && Boolean(entry.finding.trim() && entry.reference.trim());
+}
+export function researchEntryStarted(entry?: ResearchEntry): boolean {
+  return Boolean(entry && (entry.status !== "Unknown" || entry.finding.trim() || entry.reference.trim()));
+}
+export function diligenceHasConflict(draft: ResearchDraft, item: DiligenceItem): boolean {
+  return diligenceChecklist[item].some(topic => draft[topic]?.status === "Conflicting evidence");
+}
+export function autoDiligenceChecks(draft: ResearchDraft): DiligenceItem[] {
+  return diligenceItems.filter(item => diligenceChecklist[item].every(topic => researchEntryComplete(draft[topic])));
+}
+export function syncDiligenceChecks(previous: ResearchDraft, next: ResearchDraft, checked: readonly string[]): string[] {
+  const oldAuto = new Set<string>(autoDiligenceChecks(previous));
+  const newAuto = new Set<string>(autoDiligenceChecks(next));
+  return diligenceItems.filter(item => !diligenceHasConflict(next, item) && (newAuto.has(item) || (checked.includes(item) && !oldAuto.has(item))));
+}
 
 export function researchNote(draft: ResearchDraft) {
   const lines = researchTopics.flatMap(topic => {
@@ -208,7 +247,7 @@ export function researchNote(draft: ResearchDraft) {
 
 export function researchReadiness(assessment: ReturnType<typeof assessAcquisition>, draft: ResearchDraft) {
   if (assessment.view !== "recommended") return assessment.readiness;
-  const critical = researchTopics.filter(topic => topic !== "Seller motivation evidence" && topic !== "Other acquisition restrictions");
+  const critical = coreResearchTopics.filter(topic => topic !== "Seller motivation evidence" && topic !== "Other acquisition restrictions");
   if (critical.every(topic => draft[topic]?.status === "Verified by user" && draft[topic]?.reference.trim()) &&
     !Object.values(draft).some(entry => entry.status === "Conflicting evidence")) return "Ready for seller outreach";
   return researchNote(draft) ? "Due diligence in progress" : assessment.readiness;

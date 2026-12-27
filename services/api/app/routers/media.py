@@ -6,6 +6,7 @@ from app.services.property_media_service import PropertyMediaService
 from app.infrastructure.database.property_media_analysis_repository import PropertyMediaAnalysisRepository
 from app.services.vision_analysis_service import PropertyConditionAnalysisService
 from app.core.resilience import protected_operation_async
+from app.core.settings import get_settings
 
 router = APIRouter(prefix="/properties/{property_id}/media", tags=["Property Media"])
 
@@ -59,6 +60,16 @@ async def get_media_image_url(property_id: str, media_id: str, response: Respons
     if not image["image_url"]:
         raise HTTPException(404, "Stored photo could not be opened.")
     return {"image_url": image["image_url"], "image_url_expires_in": image["image_url_expires_in"]}
+
+
+@router.get("/analysis-capability")
+async def get_analysis_capability(property_id: str, response: Response):
+    """Return configuration readiness only; never contact the provider or expose its key."""
+    response.headers["Cache-Control"] = "private, no-store"
+    PropertyMediaRepository.require_property(property_id, "analysis.manage")
+    settings = get_settings()
+    return {"enabled": bool(settings.AI_ANALYSIS_ENABLED and settings.OPENAI_API_KEY),
+            "max_batch_size": settings.PHOTO_ANALYSIS_MAX_BATCH_SIZE}
 
 
 @router.post("/{media_id}/analyze")

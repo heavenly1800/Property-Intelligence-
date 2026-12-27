@@ -62,3 +62,6 @@ export type PropertyConditionSummary = {
 };
 
 export type AnalyzeAllResult = { results: { media_id: string; status: string; error?: string }[]; summary?: PropertyConditionSummary; completed: number; failed: number };
+
+/** Configuration only. Does not check the provider or spend credits. */
+export type PhotoAnalysisCapability = { enabled: boolean; max_batch_size: number };

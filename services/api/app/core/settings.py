@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     RENTCAST_API_KEY: str = ""
     OPENAI_API_KEY: str = ""
     OPENAI_VISION_MODEL: str = "gpt-5.4-mini"
+    # Optional paid seller-drafting requests are disabled until separately authorized.
+    AI_SELLER_PROPOSAL_ENABLED: bool = False
     OPENAI_VISION_TIMEOUT_SECONDS: float = 60
     PHOTO_ANALYSIS_MAX_BATCH_SIZE: int = 12
     PHOTO_ANALYSIS_CONCURRENCY: int = 3

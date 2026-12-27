@@ -4,6 +4,7 @@ import type { Property } from "../../types/property";
 import { workflowStageLabels } from "../../types/property";
 import { listPropertyMedia } from "../../services/propertyMediaService";
 import { useAuth } from "../../context/AuthContext";
+import "./PropertyCard.css";
 
 type Props = {
   property: Property;
@@ -31,20 +32,9 @@ export default function PropertyCard({
   return (
     <Link
       to={`/properties/${property.property_id}`}
-      style={{
-        textDecoration: "none",
-        color: "inherit",
-      }}
+      className="property-summary-link"
     >
-      <div
-        style={{
-          background: "#fff",
-          borderRadius: 12,
-          padding: 20,
-          marginBottom: 20,
-          boxShadow: "0 2px 8px rgba(0,0,0,.08)",
-        }}
-      >
+      <article className="property-summary-card">
         {primaryImage?.scope === scope && <img src={primaryImage.url} referrerPolicy="no-referrer" loading="lazy" alt={`${property.address} primary`} style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 8, marginBottom: 14 }} />}
         <h2>{property.address}</h2>
 
@@ -62,9 +52,9 @@ export default function PropertyCard({
           Deal score
         </h3>
 
-        {(!hideZeroValues || property.opportunity_score !== 0) && <h1>
+        {(!hideZeroValues || property.opportunity_score !== 0) && <p className="property-summary-score">
           {property.opportunity_score ?? "Not evaluated"}
-        </h1>}
+        </p>}
 
         <p>
           Strategy:
@@ -81,8 +71,8 @@ export default function PropertyCard({
         </p>
         <p><strong>Stage:</strong> {workflowStageLabels[property.workflow_stage ?? "NEW_LEAD"]}</p>
         <p><strong>Primary seller:</strong> {property.primary_seller_name ?? "Not added"}</p>
-        <p><strong>Next follow-up:</strong> {property.next_follow_up ? new Date(property.next_follow_up).toLocaleString() : "Not scheduled"} {property.has_overdue && <span style={{color:"#b42318",fontWeight:700}}>· OVERDUE</span>}</p>
-      </div>
+        <p><strong>Next follow-up:</strong> {property.next_follow_up ? new Date(property.next_follow_up).toLocaleString() : "Not scheduled"} {property.has_overdue && <span className="property-summary-overdue">· OVERDUE</span>}</p>
+      </article>
     </Link>
   );
 }

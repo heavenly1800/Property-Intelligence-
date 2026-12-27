@@ -1,0 +1,49 @@
+.property-summary-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  margin-bottom: 20px;
+}
+.property-summary-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: #fff;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 8px rgba(0,0,0,.08);
+}
+.property-summary-score {
+  color: var(--text-h);
+  font-size: clamp(1.7rem, 3.5vw, 2.45rem);
+  letter-spacing: -.045em;
+  line-height: 1.25;
+  font-weight: 750;
+  margin: 0 0 .65rem;
+}
+.property-summary-overdue { color: #b42318; font-weight: 700; }
+
+/* The dashboard inherits Midnight's light foregrounds. Pair those foregrounds
+   with a dark surface here, rather than the light-theme property card. */
+.pi-shell .pi-content:has(.dashboard-hero) .property-summary-card {
+  background: var(--pi-panel);
+  border-color: var(--pi-border);
+  color: var(--pi-text);
+  box-shadow: none;
+}
+.pi-shell .pi-content:has(.dashboard-hero) .property-summary-card :is(h2,h3,strong) {
+  color: var(--pi-text);
+}
+.pi-shell .pi-content:has(.dashboard-hero) .property-summary-score { color: var(--pi-brass); }
+.pi-shell .pi-content:has(.dashboard-hero) .property-summary-overdue { color: var(--pi-danger); }
+.pi-shell .pi-content:has(.dashboard-hero) .property-summary-card hr {
+  border: 0;
+  border-top: 1px solid var(--pi-border);
+  margin: 12px 0;
+}
+.pi-shell .pi-content:has(.dashboard-hero) .property-summary-link:hover .property-summary-card {
+  border-color: var(--pi-teal);
+}
+@media (max-width: 760px) {
+  .pi-shell .pi-content:has(.dashboard-hero) .property-summary-card { padding: 16px; }
+}
