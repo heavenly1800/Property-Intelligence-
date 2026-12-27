@@ -46,7 +46,7 @@ class LiveAllowanceTest(unittest.TestCase):
     def test_partner_can_search_once_and_then_cache_only(self):
         with patch.object(scanner, "local_only"), patch.object(scanner, "require_permission", return_value=self.ctx), \
                 patch.object(scanner, "budget", side_effect=lambda: {"remaining": 35, "reserved": 10, "cap": 45, "live_enabled": True}), \
-                patch.object(scanner, "service_supabase", self.client_db), patch.object(scanner, "market_cache", return_value={}), \
+                patch.object(scanner, "service_supabase", self.client_db), patch.object(scanner, "cache_inventory", return_value=[]), patch.object(scanner, "market_cache", return_value={}), \
                 patch.object(scanner, "fetch", return_value=([], 0)) as fetch:
             self.assertEqual(self.client.get("/wholesale-scanner/status").json()["live_searches_remaining"], 1)
             response = self.client.post("/wholesale-scanner/scan", json={"city":"Fixture","state":"OH","allow_live":True})

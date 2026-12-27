@@ -8,7 +8,7 @@ from app.routers.wholesale_engine import apply_underwriting, reference_from_list
 from app.schemas.wholesale_strategy import ListingReference, WholesaleStrategy
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTerms, WholesaleUnderwritingInput
 from app.services.wholesale_opportunity_service import canonical_underwriting
-from app.services.wholesale_underwriting_service import analyze_wholesale, evaluate_strategy_case
+from app.services.wholesale_underwriting_service import analyze_wholesale, evaluate_strategy_case, solve_case
 
 TODAY = date(2026, 12, 11)
 REFERENCE = ListingReference(last_seen_on=TODAY)
@@ -112,6 +112,27 @@ class WholesaleStrategyTest(unittest.TestCase):
         self.assertTrue(analyze_wholesale(legacy)["scenarios"]["central"]["strategy"]["legacy"])
         self.assertLess(evaluate(resale=125_000)["strategy"]["max_seller_contract_price"],
                         evaluate(resale=200_000)["strategy"]["max_seller_contract_price"])
+
+    def test_buyer_profit_range_uses_one_purchase_price_and_preserves_risk(self):
+        row = {"asking_price":114_900, "market_value_proxy":220_000, "market_value_low":105_000,
+               "market_value_high":255_000,"listing_reference":REFERENCE.model_dump(mode="json")}
+        terms = UnderwritingTerms(bundled_holding=12_000, buyer_contingency_rate=.10)
+        apply_underwriting(row, 35_000, terms, LISTED, today=TODAY)
+        result = row["buyer_profit_range"]
+        buyer_price = row["strategy_analysis"]["central"]["max_buyer_acquisition_price"]
+        self.assertEqual(result["buyer_price"], buyer_price)
+        values = []
+        for name,key in (("conservative","market_value_low"),("central","market_value_proxy"),("optimistic","market_value_high")):
+            result_at_price = solve_case(row["asking_price"], UnderwritingCase(resale_value=row[key], seller_price=buyer_price),
+                                         terms.model_copy(update={"assignment_fee":0}), row["rehab_scenarios"][name])
+            values.append(result_at_price["investor_net_profit"])
+        self.assertEqual(result["low"], min(values))
+        self.assertEqual(result["central"], values[1])
+        self.assertEqual(result["high"], max(values))
+        self.assertLess(result["low"], 0)
+        row["market_value_proxy"] = None
+        apply_underwriting(row,35_000,terms,LISTED,today=TODAY)
+        self.assertIsNone(row["buyer_profit_range"])
 
     def test_scanner_batch_stays_bounded_and_preserves_flags(self):
         started = perf_counter()
