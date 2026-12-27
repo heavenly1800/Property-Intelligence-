@@ -14,6 +14,7 @@ from app.services.investor_records import InvestorRecordInput, search_investor_r
 from app.services.wholesale_exa_sources import ExaSourceInput, budget_status as exa_budget_status, find_sources as exa_find_sources
 from app.services.wholesale_opportunity_service import freshness, get_opportunity, market_cache, market_requests, save_opportunity, update_opportunity
 from app.services.wholesale_underwriting_service import analyze_wholesale
+from app.services.wholesale_cache_inventory import cache_inventory, cached_market
 from fastapi import APIRouter, HTTPException, Query, Request
 
 router = APIRouter(prefix='/wholesale-scanner', tags=['wholesale-scanner'])
@@ -97,6 +98,24 @@ def status(request: Request):
         raise HTTPException(503, 'Centralized budget unavailable')
 
 
+@router.get('/cached-markets')
+def cached_markets(request: Request):
+    local_only(request)
+    ctx = require_permission("analysis.read")
+    if ctx.role != "viewer":
+        require_permission("analysis.manage")
+    try:
+        if ctx.role == "viewer" and live_allowance(ctx.user_id) is None:
+            raise HTTPException(403, "Market search is not enabled for your account.")
+        # Shared provider cache, not organization search history. Expose only
+        # exact market/type availability and dates, never addresses or account data.
+        return {"markets": cache_inventory(service_supabase)}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Cached market inventory unavailable. Live search must remain off.") from None
+
+
 @router.post('/scan')
 def scan(data: ScanInput, request: Request):
     local_only(request)
@@ -116,6 +135,14 @@ def scan(data: ScanInput, request: Request):
                 raise HTTPException(403, 'Live RentCast requests disabled.')
             if available['remaining'] <= 0:
                 raise HTTPException(429, 'Request budget exhausted.')
+            if allowance not in (-1, 1):
+                raise HTTPException(403, 'No live searches remain for your account.')
+            cached = cached_market(cache_inventory(service_supabase), data.city, data.state, data.property_type)
+            if cached:
+                message = ("This market and property type are already cached. Use a cached search; no live allowance was used."
+                           if cached["listing_cached"] and cached["sales_cached"] else
+                           "This market and property type have a partial cache. Live search is blocked; no live allowance was used.")
+                raise HTTPException(409, message)
             claim_live_scan(ctx.user_id, allowance)
         listings, listing_requests = fetch(*listing_request, data.allow_live)
         sales, sold_requests = fetch(*sales_request, data.allow_live)

@@ -19,7 +19,7 @@ from app.routers.wholesale_valuation_v4 import (
 )
 from app.schemas.wholesale_underwriting import UnderwritingCase, UnderwritingTerms
 from app.schemas.wholesale_strategy import ListingReference
-from app.services.wholesale_underwriting_service import bundled_rehab, evaluate_strategy_case
+from app.services.wholesale_underwriting_service import bundled_rehab, evaluate_strategy_case, solve_case
 from app.services.wholesale_listing_evidence import listing_evidence, listing_representation
 from app.services.wholesale_condition_evidence import listing_condition_evidence
 from app.services.wholesale_screening_rehab import estimate_screening_rehab
@@ -244,7 +244,7 @@ def apply_underwriting(row, rehab_allowance, terms, strategy=None, *, today=None
         "max_seller_offer_for_target_fee", "net_assignment_at_asking_proxy", "net_margin_at_asking_pct",
         "required_seller_discount_pct", "downside_net", "upside_net", "downside_max_seller_offer",
         "downside_required_seller_discount_pct", "gross_assignment_spread_at_asking",
-        "required_seller_discount_dollars", "screened_net_exact",
+        "required_seller_discount_dollars", "screened_net_exact", "buyer_profit_range",
     )
     row.update(dict.fromkeys(outputs))
     reference = ListingReference.model_validate(row.get("listing_reference") or {})
@@ -262,11 +262,29 @@ def apply_underwriting(row, rehab_allowance, terms, strategy=None, *, today=None
                           ("optimistic", "market_value_high"))
     }
     conservative, central, optimistic = (cases[name] for name in ("conservative", "central", "optimistic"))
+    # Evaluate all three value/repair cases at the *same* modeled end-buyer
+    # purchase price used for the scanner's headline wholesaler estimate.
+    # The split between seller price and assignment fee does not change buyer
+    # project costs. Never compare profits at three different buyer prices.
+    buyer_price = central["buyer_ceiling"]
+    buyer_profit_range = None
+    if buyer_price is not None and math.isfinite(buyer_price) and buyer_price >= 1:
+        fixed_buyer_terms = terms.model_copy(update={"assignment_fee": 0})
+        buyer_profits = [
+            solve_case(asking, UnderwritingCase.model_construct(
+                resale_value=row[key], seller_price=buyer_price), fixed_buyer_terms, rehab[name])["investor_net_profit"]
+            for name, key in (("conservative", "market_value_low"), ("central", "market_value_proxy"),
+                              ("optimistic", "market_value_high"))
+        ]
+        if all(value is not None and math.isfinite(value) for value in buyer_profits):
+            buyer_profit_range = {"buyer_price": buyer_price, "low": min(buyer_profits),
+                                  "central": buyer_profits[1], "high": max(buyer_profits)}
     margin = central["net_at_buyer_ceiling_margin_pct"]
     seller_max = central["max_seller_offer"]
     downside_max = conservative["max_seller_offer"]
     row.update(
         optimization=central["optimization"],
+        buyer_profit_range=buyer_profit_range,
         strategy_analysis={name: case["strategy"] for name, case in cases.items()},
         downside_target_met=conservative["optimization"]["classification"] == "Target achieved provisionally",
         buyer_purchase_closing_estimate=round(central["buyer_closing_at_ceiling"]),
