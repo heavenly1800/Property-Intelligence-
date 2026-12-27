@@ -26,7 +26,7 @@ import {
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, ProviderPropertyType, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
 import {
-  categories, defaultFilters, evidenceQuality, marketSorts, minimumMatchPercent, prioritizeSaleVerification, rankByMatch, resultPage, resultState, reviewFlag, screenFinancialMatches, selectOpportunities, sellerMotivation, summarizeListedStrategy, summarizeMarket, summarizeSaleCoverage,
+  categories, defaultFilters, newWholesaleScanFilters, evidenceQuality, marketSorts, minimumMatchPercent, prioritizeSaleVerification, rankByMatch, resultPage, resultState, reviewFlag, screenFinancialMatches, selectOpportunities, sellerMotivation, summarizeListedStrategy, summarizeMarket, summarizeSaleCoverage,
 } from "./wholesaleMarketModel";
 import type { FinancialMatch, MarketFilters, MarketSort } from "./wholesaleMarketModel";
 import InvestmentStrategyWorkspace from "./InvestmentStrategyWorkspace";
@@ -35,7 +35,7 @@ import type { InvestmentStrategy, InvestmentInputs } from "./investmentStrategyM
 import "./WholesaleScanner.css";
 
 const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type">, string> = {
-  max_price: "Maximum asking price ($)", repair: "Manual rehabilitation budget ($)", holding: "Holding and financing ($)",
+  max_price: "Maximum asking price ($)", repair: "Manual rehabilitation budget ($)", holding: "Buyer holding and financing allowance ($)",
   buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)",
   own_cost: "Optional estimated wholesaler out-of-pocket cost ($)", buyer_contingency_rate: "Buyer contingency reserve (% of non-purchase costs)", target_fee: "Desired net wholesale income ($, optional)",
 };
@@ -286,7 +286,7 @@ export default function WholesaleScanner() {
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
-        filters: { ...defaultFilters, sort: "condition" as const }, acquisitionView: "all",
+        filters: { ...newWholesaleScanFilters }, acquisitionView: "all",
       }));
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 409 && !liveMode
@@ -433,9 +433,9 @@ export default function WholesaleScanner() {
               }} /> {label}</label>)}</div>
           </details>
           <details className="wholesale-details"><summary>Screening assumptions · buyer reserve {inputs.buyer_contingency_rate ?? 0}%</summary>
-            <p className="scanner-muted">Buyer reserve applies to modeled non-purchase costs. If the repair allowance already includes a repair contingency, this project reserve is additional. Wholesaler expenses are optional estimated out-of-pocket costs, not mandatory fees.</p>
+            <p className="scanner-muted">Buyer reserve applies to modeled non-purchase costs. If the repair allowance already includes a repair contingency, this project reserve is additional. Wholesaler expenses are optional estimated out-of-pocket costs, not mandatory fees. The investor’s carrying allowance is deducted from investor profit, not your wholesale income. Switch to Technical to adjust it.</p>
             <div className="wholesale-fields">{(Object.keys(labels) as (keyof typeof labels)[])
-              .filter(key => key !== "max_price" && key !== "repair" && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
+              .filter(key => key !== "max_price" && key !== "repair" && (key !== "holding" || technicalView) && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
               const rate = key.endsWith("_rate") || key === "investor_margin";
               return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
                 <FormattedNumberInput required disabled={busy} min={0} max={rate ? 99 : 100000000}
@@ -536,7 +536,7 @@ export default function WholesaleScanner() {
         <div className="scanner-filter-grid">
           <label className="wholesale-field"><span>Listing condition</span><select value={filters.condition ?? "all"} onChange={event => filter("condition", event.target.value as ConditionFilter)}>
             {Object.entries(conditionFilters).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select><small>Uses cached listing claims or your own marked review. Unknown is not assumed distressed or renovated. No new provider requests.</small></label>
+          </select><small>New wholesale searches hide reported renovated homes by default, except reported pre-foreclosures that may qualify for review. Unknown condition stays visible; choose Any condition to see every financial match. No new provider requests.</small></label>
           <label className="wholesale-field"><span>Search address</span><input type="search" value={filters.address} onChange={event => filter("address", event.target.value)} /></label>
           <label className="wholesale-field"><span>Tie-break sort (same match percentage)</span><select value={filters.sort} onChange={event => filter("sort", event.target.value as MarketSort)}>
             {Object.entries(marketSorts).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
