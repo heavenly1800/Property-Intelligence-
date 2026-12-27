@@ -29,7 +29,7 @@ def require_selected_organization(organization_id):
  return ctx
 async def auth_middleware(request:Request,call_next):
  if request.method=="OPTIONS":return await call_next(request)
- if request.url.path in PUBLIC or request.url.path.startswith("/docs"):return await call_next(request)
+ if request.url.path in PUBLIC or request.url.path.startswith("/docs") or (request.method=="POST" and request.url.path=="/seller-offer-email/resend-events"):return await call_next(request)
  if request.client and request.client.host=="testclient":
   test_token=_context.set(RequestContext("test-user","00000000-0000-0000-0000-000000000001","owner","test-membership"))
   try:return await call_next(request)
