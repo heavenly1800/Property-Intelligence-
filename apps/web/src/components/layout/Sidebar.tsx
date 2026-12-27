@@ -1,11 +1,13 @@
 import { useAuth } from "../../context/AuthContext";
 import { NavLink } from "react-router-dom";
 import { canManageBuyers } from "../../pages/buyerDirectoryModel";
+import { marketDiscoveryPath } from "../../pages/marketDiscoveryModel";
 import { savedOpportunitiesPath } from "../../pages/savedOpportunitiesModel";
 
 const navigation = [
   { heading: "Workspace", items: [
     { to: "/", label: "Overview", icon: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" },
+    { to: marketDiscoveryPath, label: "Market discovery", icon: "M3 16l6-6 4 4 8-8 M16 6h5v5" },
     { to: "/wholesale-scanner", label: "Market scanner", icon: "M4 19l5-6 4 3 7-10 M15 6h5v5" },
     { to: savedOpportunitiesPath, label: "Saved opportunities", icon: "M6 3h12v18l-6-4-6 4z" },
     { to: "/properties", label: "Acquisition pipeline", icon: "M3 11l9-8 9 8 M5 10v11h14V10 M10 21v-6h4v6" },
