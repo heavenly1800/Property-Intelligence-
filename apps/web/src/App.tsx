@@ -1,9 +1,12 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Dashboard from "./pages/Dashboard";
 import BuyerDirectory from "./pages/BuyerDirectory";
 import DashboardLayout from "./components/layout/DashboardLayout";
 import WholesaleScanner from "./pages/WholesaleScanner";
+
+import { marketDiscoveryPath } from "./pages/marketDiscoveryModel";
 import SavedOpportunities from "./pages/SavedOpportunities";
 import { savedOpportunitiesPath } from "./pages/savedOpportunitiesModel";
 import Properties from "./pages/Properties";
@@ -18,6 +21,8 @@ import AcceptInvitation from "./pages/AcceptInvitation";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import { WholesaleMarketSession } from "./context/WholesaleMarketSession";
 
+
+const MarketDiscovery = lazy(() => import("./pages/MarketDiscovery"));
 
 export default function App() {
   return (
@@ -50,6 +55,7 @@ export default function App() {
         />
         <Route path="/share" element={<ProtectedRoute><Share /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
+      <Route path={marketDiscoveryPath} element={<ProtectedRoute><DashboardLayout fullBleed><Suspense fallback={<p role="status">Loading market discovery…</p>}><MarketDiscovery /></Suspense></DashboardLayout></ProtectedRoute>} />
       <Route path="/wholesale-scanner/*" element={<ProtectedRoute><DashboardLayout fullBleed><WholesaleScanner /></DashboardLayout></ProtectedRoute>} />
       <Route path={savedOpportunitiesPath} element={<ProtectedRoute><DashboardLayout fullBleed><SavedOpportunities /></DashboardLayout></ProtectedRoute>} />
       <Route path="/buyers" element={<ProtectedRoute><DashboardLayout fullBleed><BuyerDirectory /></DashboardLayout></ProtectedRoute>} />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { marketDiscoveryPath } from "./marketDiscoveryModel";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import { visibleDashboardMetrics, visibleStageCounts, type DashboardMetric } from "./dashboardDisplayModel";
 
@@ -49,7 +50,8 @@ export default function Dashboard() {
           <p>Discover markets, evaluate deals and keep your best opportunities moving.</p>
         </div>
         <div className="dashboard-hero-actions">
-          <Link className="pi-action" to="/wholesale-scanner">Discover opportunities <span aria-hidden="true">→</span></Link>
+          <Link className="pi-action" to={marketDiscoveryPath}>Discover markets <span aria-hidden="true">→</span></Link>
+          <Link className="pi-action secondary" to="/wholesale-scanner">Search properties</Link>
           <Link className="pi-action secondary" to={savedOpportunitiesPath}>Saved analyses</Link>
         </div>
       </section>

@@ -9,6 +9,7 @@ import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { ApiError, api } from "../lib/api";
 import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
+import { marketDiscoveryPath } from "./marketDiscoveryModel";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
@@ -358,7 +359,8 @@ export default function WholesaleScanner() {
       </div>
       <div className="scanner-card-actions">
         <WholesaleViewToggle />
-        <Link className="scanner-primary" to={savedOpportunitiesPath}>Saved Opportunities</Link>
+        <Link className="scanner-primary" to={marketDiscoveryPath}>Discover markets</Link>
+        <Link className="scanner-back" to={savedOpportunitiesPath}>Saved Opportunities</Link>
         <Link className="scanner-back" to="/properties">Acquisition pipeline →</Link>
       </div>
     </header>
@@ -463,6 +465,8 @@ export default function WholesaleScanner() {
       </aside>
     </div>
 
+    {result && (result.city?.trim().toLowerCase() !== city.trim().toLowerCase() || result.state?.toUpperCase() !== state.toUpperCase()) &&
+      <p className="command-card" role="status">Prepared market: {city}, {state.toUpperCase()}. The results below still belong to {result.city}, {result.state}; run a new market search when ready.</p>}
     {result ? <>
       <MarketSummary result={{...result, rows: result.rows.filter(row => auctionStatus(row) === "non_auction_reported"), research_rows: verifiedResearch, screened: result.rows.filter(row => auctionStatus(row) === "non_auction_reported").length}} budget={budget} technical={technicalView} />
       <section className="command-card" aria-label="Auction eligibility">
