@@ -273,7 +273,7 @@ test("an Akron-style cache reports actual screened properties even when no sale 
  const rows=Array.from({length:339},(_,i)=>({...deals[0],property_id:String(i),property_type:"Single Family",
   acquisition_evidence:{...deals[0].acquisition_evidence,auction_screen:undefined},market_value_proxy:i===338?null:180000}));
  const result={...snapshot,listing_count:500,screened:339,rows};
- assert.deepEqual(summarizeSaleCoverage(result),{analyzed:339,nonAuctionReported:0,unverified:339,auction:0,valuationProxy:338});
+ assert.deepEqual(summarizeSaleCoverage(result),{analyzed:339,nonAuctionReported:0,likelyNonAuction:0,unverified:339,auction:0,valuationProxy:338});
  assert.equal(screenFinancialMatches(rows,0,200000,10000).rows.length,0);
  assert.equal(summarizeSaleCoverage({...result,rows:[...rows,deals[0],deals[1]]}).nonAuctionReported,1);
  assert.equal(summarizeSaleCoverage({...result,rows:[...rows,deals[0],deals[1]]}).auction,1);
@@ -290,4 +290,38 @@ test("one explicit source batch can cover the priority page and cannot include a
  assert.ok(planExaPriorityResearch(withUnsafe,500,new Set([queue[0].row.property_id])).every(row=>row.property_id!==queue[0].row.property_id));
  const firstPage=queue.slice(0,3);
  assert.deepEqual(ids(planExaPriorityResearch(firstPage,500)),ids(firstPage.map(item=>item.row)));
+});
+
+test("named conventional-sale candidates pass financial screening separately from confirmed terms", async () => {
+  const { auctionStatus, isScreenableSale, assessAcquisition } = await import("../src/pages/wholesaleAcquisitionModel.ts");
+  const base = {...deals[0],property_type:"Single Family",acquisition_evidence:{...deals[0].acquisition_evidence,
+    auction_screen:{status:"unverified",source:null,observation:"No explicit non-auction sale terms in the available listing data."},
+    provider_listing_type:"Standard"}};
+  const likely = {...base,acquisition_evidence:{...base.acquisition_evidence,auction_screen:{status:"likely_non_auction",source:"named listing contact",observation:"Assumed"}}};
+  const named = {...likely, property_id:"named", listing_contacts:[{role:"Listing agent",name:"Alex Fixture",phone:null,email:null}]};
+  const office = {...likely, property_id:"office", listing_contacts:[{role:"Listing brokerage",name:"Fixture Realty"}]};
+  const owner = {...likely, property_id:"owner", listing_contacts:[{role:"Owner",name:"Morgan Fixture"}]};
+  const providerLikely = {...base, property_id:"provider",acquisition_evidence:{...base.acquisition_evidence,
+    auction_screen:{status:"likely_non_auction",source:"named listing contact",observation:"Assumed"}}};
+  const anonymous = {...base,property_id:"anonymous",listing_contacts:[{role:"Listing agent",name:"Unknown"}]};
+  const foreclosure = {...named,property_id:"foreclosure",acquisition_evidence:{...base.acquisition_evidence,
+    transactions:[{kind:"foreclosure_unspecified",certainty:"uncertain"}]}};
+  const auction = {...named,property_id:"auction",flags:"listing text: starting bid"};
+  const reviewed = {...named,property_id:"reviewed",acquisition_evidence:{...base.acquisition_evidence,
+    auction_screen:{status:"unverified",source:"https://example.test/review",observation:"Sale review expired"}}};
+  const suspicious = {...base,property_id:"suspicious",listing_contacts:[{role:"Listing brokerage",name:"Example Auction Company"}]};
+  const price = {...named,property_id:"price",acquisition_evidence:{...base.acquisition_evidence,price_warnings:["down payment advertised"]}};
+  for (const row of [named,office,owner,providerLikely]) {
+    assert.equal(auctionStatus(row),"likely_non_auction"); assert.ok(isScreenableSale(row));
+    assert.equal(assessAcquisition(row).eligibility,"Verification required");
+  }
+  for (const row of [anonymous,foreclosure,auction,reviewed,suspicious,price,{...base,listing_contacts:named.listing_contacts}]) assert.ok(!isScreenableSale(row));
+  const screen = screenFinancialMatches([named,office,owner,providerLikely,anonymous,foreclosure,auction,reviewed,suspicious,price],0,200000,10000,[]);
+  assert.deepEqual(ids(screen.rows),["named","office","owner","provider"]);
+  const coverage = summarizeSaleCoverage({rows:[named,office,owner,providerLikely,deals[0],anonymous,auction]});
+  assert.equal(coverage.likelyNonAuction,4);
+  assert.equal(coverage.nonAuctionReported,1);
+  assert.equal(coverage.unverified,1);
+  assert.equal(coverage.auction,1);
+  assert.deepEqual(prioritizeSaleVerification([named,anonymous],0,200000,10000).priority.map(item=>item.row.property_id),["anonymous"]);
 });
