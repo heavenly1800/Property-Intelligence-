@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 from urllib.parse import quote
 
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException, Response, UploadFile
 from PIL import Image
 from starlette.datastructures import Headers
 
@@ -280,6 +280,25 @@ class PrivateMediaTest(unittest.IsolatedAsyncioTestCase):
         clear.assert_called_once_with(PROPERTY)
         aggregate.assert_awaited_once_with(PROPERTY)
         analyze.assert_not_called()
+
+    async def test_analysis_capability_only_reports_readiness_and_requires_permission(self):
+        for enabled, key, expected in ((True, "test-secret", True), (False, "test-secret", False), (True, "", False)):
+            response = Response()
+            with (
+                patch.object(PropertyMediaRepository, "require_property") as require,
+                patch.object(routes, "get_settings", return_value=SimpleNamespace(AI_ANALYSIS_ENABLED=enabled,
+                    OPENAI_API_KEY=key, PHOTO_ANALYSIS_MAX_BATCH_SIZE=12)),
+                patch.object(routes.PropertyConditionAnalysisService, "analyze_media", new_callable=AsyncMock) as analyze,
+            ):
+                result = await routes.get_analysis_capability(PROPERTY, response)
+            self.assertEqual(result, {"enabled": expected, "max_batch_size": 12})
+            self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+            require.assert_called_once_with(PROPERTY, "analysis.manage")
+            analyze.assert_not_called()
+        with patch.object(PropertyMediaRepository, "require_property", side_effect=HTTPException(403, "denied")):
+            with self.assertRaises(HTTPException) as error:
+                await routes.get_analysis_capability(PROPERTY, Response())
+            self.assertEqual(error.exception.status_code, 403)
 
     async def test_analysis_is_only_an_explicit_authorized_post(self):
         request = MagicMock()

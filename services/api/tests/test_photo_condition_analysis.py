@@ -79,6 +79,18 @@ class PhotoConditionAnalysisTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("estimated_cost_low", saved["raw_analysis"]["estimated_repair_items"][0])
         self.assertEqual(saved["cost_assumption_version"], RepairCostService.VERSION)
 
+    async def test_failed_previous_photo_cannot_contribute_to_cached_repair_summary(self):
+        stale = {"media_id": "media-1", "analyzed_at": "2026-12-01T00:00:00Z",
+            "review_status": "analysis_failed", "estimated_repair_cost_low": 8000, "estimated_repair_cost_high": 12000}
+        with (
+            patch("app.services.vision_analysis_service.PropertyMediaAnalysisRepository.list_for_property", return_value=[stale]),
+            patch("app.services.vision_analysis_service.PropertyMediaAnalysisRepository.delete_summary") as clear,
+            patch("app.services.vision_analysis_service.PropertyMediaAnalysisRepository.upsert_summary") as summary,
+        ):
+            self.assertIsNone(await PropertyConditionAnalysisService.aggregate("PROP-001"))
+        clear.assert_called_once_with("PROP-001")
+        summary.assert_not_called()
+
     def test_prompt_prohibits_hidden_condition_certainty(self):
         for condition in ("mold", "asbestos", "lead", "foundation", "internal plumbing", "internal electrical", "HVAC internals", "roof decking", "sewer", "septic"):
             self.assertIn(condition.lower(), VisionAnalysisService.PROMPT.lower())
