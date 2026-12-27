@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { Property } from "../../types/property";
 import { workflowStageLabels } from "../../types/property";
 import { listPropertyMedia } from "../../services/propertyMediaService";
+import { useAuth } from "../../context/AuthContext";
 
 type Props = {
   property: Property;
@@ -11,8 +12,20 @@ type Props = {
 export default function PropertyCard({
   property,
 }: Props) {
-  const [primaryImage, setPrimaryImage] = useState<string>();
-  useEffect(() => { listPropertyMedia(property.property_id).then((media) => setPrimaryImage(media.find((item) => item.is_primary)?.public_url)).catch(() => undefined); }, [property.property_id]);
+  const { organizationId } = useAuth();
+  const scope = `${organizationId ?? ""}:${property.property_id}`;
+  const [primaryImage, setPrimaryImage] = useState<{ scope: string; url: string }>();
+  useEffect(() => {
+    let active = true;
+    setPrimaryImage(undefined);
+    if (organizationId) {
+      void listPropertyMedia(property.property_id).then((media) => {
+        const url = media.find((item) => item.is_primary)?.image_url;
+        if (active && url) setPrimaryImage({ scope, url });
+      }).catch(() => undefined);
+    }
+    return () => { active = false; };
+  }, [organizationId, property.property_id, scope]);
   return (
     <Link
       to={`/properties/${property.property_id}`}
@@ -30,7 +43,7 @@ export default function PropertyCard({
           boxShadow: "0 2px 8px rgba(0,0,0,.08)",
         }}
       >
-        {primaryImage && <img src={primaryImage} alt={`${property.address} primary`} style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 8, marginBottom: 14 }} />}
+        {primaryImage?.scope === scope && <img src={primaryImage.url} referrerPolicy="no-referrer" loading="lazy" alt={`${property.address} primary`} style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 8, marginBottom: 14 }} />}
         <h2>{property.address}</h2>
 
         <p>
