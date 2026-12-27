@@ -21,8 +21,8 @@ function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
   const status = auctionStatus({acquisition_evidence: row.listing_verification ?? undefined, listing_anomalies: row.listing_anomalies ?? undefined});
   if (status !== "non_auction_reported" && status !== "likely_non_auction") return <article className="command-card scanner-card">
     <h2>{row.property.address ?? "Address unavailable"}</h2>
-    <p>{status === "auction" ? "Auction excluded" : "Held: non-auction terms unverified"} · Preserved historical record</p>
-    <Link to={savedAnalysisPath(row.property_id)}>Review record status</Link>
+    <p>{status === "auction" ? "Auction excluded" : "On hold: sale type not confirmed"} · Preserved historical record</p>
+    <Link to={savedAnalysisPath(row.property_id)}>Check saved deal</Link>
   </article>;
   const stage = row.property.workflow_stage;
   const warnings = new Set([
@@ -30,25 +30,25 @@ function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
     ...(row.listing_verification?.transactions?.map(signal => signal.observation) ?? []),
   ]);
   const metrics = [
-    ["Saved asking price", row.asking_price], ["Saved central rehab", row.rehab],
-    ["Target net wholesale income", row.target_income], ["Estimated central net income", row.estimated_income],
-    ["Maximum seller contract price", row.max_seller_price],
+    ["Saved asking price", row.asking_price], ["Saved repair estimate", row.rehab],
+    ["Your profit goal", row.target_income], ["Your middle profit estimate", row.estimated_income],
+    ["Highest estimated seller offer", row.max_seller_price],
   ] as const;
   return <article className="command-card scanner-card">
     <h2>{row.property.address ?? "Address unavailable"}</h2>
     <p>{savedMarket(row) || "Market unavailable"} · {savedStrategy(row)}</p>
-    {status === "likely_non_auction" && <p className="scanner-muted"><strong>Likely conventional sale (assumed).</strong> Confirm terms before making an offer.</p>}
-    <p className="scanner-muted">{stage ? workflowStageLabels[stage as WorkflowStage] ?? stage : "Stage unavailable"}
+    {status === "likely_non_auction" && <p className="scanner-muted"><strong>Likely regular sale (not confirmed).</strong> Confirm terms before making an offer.</p>}
+    <p className="scanner-muted">{stage ? workflowStageLabels[stage as WorkflowStage] ?? stage : "Deal stage unavailable"}
       {" · Revision "}{row.version}{" · Updated "}<time dateTime={row.updated_at}>{new Date(row.updated_at).toLocaleString()}</time></p>
     <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}>
       <dt>{label}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? usd(value) : "Unavailable"}</dd>
     </div>)}</dl>
-    <p>Comparable evidence: {row.evidence_quality ?? "Unavailable"}</p>
+    <p>Similar sold homes: {row.evidence_quality ?? "Unavailable"}</p>
     {row.financial_verification && <p>{row.financial_verification}</p>}
     {warnings.size > 0 && <ul>{Array.from(warnings, warning => <li key={warning}>{warning}</li>)}</ul>}
     <div className="scanner-card-actions">
-      <Link className="scanner-primary" to={savedAnalysisPath(row.property_id)}>Open Saved Analysis</Link>
-      <Link className="scanner-back" to={crmPropertyPath(row.property_id)}>View Property Details</Link>
+      <Link className="scanner-primary" to={savedAnalysisPath(row.property_id)}>Open deal</Link>
+      <Link className="scanner-back" to={crmPropertyPath(row.property_id)}>Property details</Link>
     </div>
   </article>;
 }
@@ -79,12 +79,12 @@ function Workspace() {
   return <main className="acquisition-workspace wholesale-workspace professional-scanner">
     <div className="scanner-card-actions">
       <Link className="scanner-back" to="/">Dashboard</Link>
-      <Link className="scanner-back" to={scannerPath}>Wholesale Scanner</Link>
+      <Link className="scanner-back" to={scannerPath}>Find properties</Link>
     </div>
     <header className="workspace-header"><div>
       <p className="scanner-kicker">Market intelligence / Research</p>
-      <h1>Saved Opportunities</h1>
-      <p>Reopen saved underwriting and CRM research. Prices, valuations and evidence come from saved snapshots. Verify current listing terms independently.</p>
+      <h1>Saved Deals</h1>
+      <p>Open your saved deals to see earlier prices, estimates and notes. Check the current listing before making an offer.</p>
     </div></header>
     {state.status === "loading" && <p role="status">Loading saved opportunities…</p>}
     {state.status === "forbidden" && <p role="alert">You do not have permission to view saved opportunities in this organization.</p>}
@@ -92,7 +92,7 @@ function Workspace() {
       <p role="alert">{state.message}</p>
       <button className="scanner-primary" onClick={() => { setState({ status: "loading" }); setAttempt(value => value + 1); }}>Retry</button>
     </div>}
-    {state.status === "ready" && rows.length === 0 && <p>No saved wholesale opportunities. Save an opportunity from the Wholesale Scanner to see it here.</p>}
+    {state.status === "ready" && rows.length === 0 && <p>No saved wholesale opportunities. Save an opportunity from the Find properties to see it here.</p>}
     {rows.length > 0 && <>
       <div className="command-card scanner-cards">
         <label className="wholesale-field">Search address

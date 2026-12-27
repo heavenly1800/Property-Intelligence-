@@ -45,14 +45,14 @@ export default function Dashboard() {
     <DashboardLayout>
       <section className="dashboard-hero">
         <div>
-          <span className="pi-kicker">Your acquisition workspace</span>
-          <h1>Opportunity command center</h1>
-          <p>Discover markets, evaluate deals and keep your best opportunities moving.</p>
+          <span className="pi-kicker">Your real estate workspace</span>
+          <h1>Find and manage deals</h1>
+          <p>Start by finding a city and searching for properties. Check how much you and the buyer could earn, then save the deals you want to work on.</p>
         </div>
         <div className="dashboard-hero-actions">
-          <Link className="pi-action" to={marketDiscoveryPath}>Discover markets <span aria-hidden="true">→</span></Link>
+          <Link className="pi-action" to={marketDiscoveryPath}>Find cities <span aria-hidden="true">→</span></Link>
           <Link className="pi-action secondary" to="/wholesale-scanner">Search properties</Link>
-          <Link className="pi-action secondary" to={savedOpportunitiesPath}>Saved analyses</Link>
+          <Link className="pi-action secondary" to={savedOpportunitiesPath}>Saved deals</Link>
         </div>
       </section>
       {loading && <p role="status">Loading dashboard…</p>}
@@ -60,17 +60,17 @@ export default function Dashboard() {
         <button onClick={()=>setAttempt(a=>a+1)}>Retry dashboard</button></div>}
       {!loading && !error && stats && <>
         <section className="dashboard-section">
-          <div className="dashboard-section-heading"><h2>Portfolio snapshot</h2><span>Current organization</span></div>
-          <DashboardMetrics emptyMessage="No portfolio metrics yet." metrics={[
+          <div className="dashboard-section-heading"><h2>Your properties</h2><span>Current organization</span></div>
+          <DashboardMetrics emptyMessage="No properties tracked yet." metrics={[
             { title: "Properties", value: stats.totalProperties },
             { title: "Average score", value: stats.averageOpportunityScore ?? "Not evaluated" },
-            { title: "Evaluated properties", value: stats.evaluatedProperties },
+            { title: "Properties reviewed", value: stats.evaluatedProperties },
             { title: "Needs research", value: stats.needsResearch, attention: stats.needsResearch > 0 },
           ]}/>
         </section>
         {crm && <section className="dashboard-section">
-          <div className="dashboard-section-heading"><h2>Acquisition workflow</h2><Link to="/properties">View pipeline →</Link></div>
-          <DashboardMetrics emptyMessage="No active workflow metrics." metrics={[
+          <div className="dashboard-section-heading"><h2>Deals in progress</h2><Link to="/properties">Track deals →</Link></div>
+          <DashboardMetrics emptyMessage="No deals in progress yet." metrics={[
             { title: "Overdue tasks", value: crm.overdue_tasks, attention: crm.overdue_tasks > 0 },
             { title: "Due today", value: crm.due_today },
             { title: "Due this week", value: crm.due_this_week },
@@ -81,12 +81,12 @@ export default function Dashboard() {
           {visibleStageCounts(crm.leads_by_stage).length > 0 && <ul className="dashboard-stage-list">{visibleStageCounts(crm.leads_by_stage).map(([stage,count])=><li key={stage}>{stage.toLowerCase().replaceAll("_"," ")}: {count}</li>)}</ul>}
         </section>}
         <section className="dashboard-section">
-          <div className="dashboard-section-heading"><h2>Notification risks</h2><Link to="/notifications">Review notifications →</Link></div>
-          <DashboardMetrics emptyMessage="No unread notification risks." metrics={[
+          <div className="dashboard-section-heading"><h2>Things to check</h2><Link to="/notifications">See alerts →</Link></div>
+          <DashboardMetrics emptyMessage="No unread alerts." metrics={[
             { title: "Unread", value: unread },
             { title: "Deadlines at risk", value: notifications.filter(n=>n.notification_type.includes("deadline")).length },
             { title: "Expiring offers", value: notifications.filter(n=>n.notification_type==="offer_expiring").length },
-            { title: "Stale leads", value: notifications.filter(n=>n.notification_type==="stale_lead").length },
+            { title: "Deals needing follow-up", value: notifications.filter(n=>n.notification_type==="stale_lead").length },
           ]}/>
           {notifications.slice(0,5).map(n=><p className="dashboard-note" key={n.notification_id}><strong>{n.severity.toUpperCase()}:</strong> {n.title} · {n.property_id}</p>)}
         </section>

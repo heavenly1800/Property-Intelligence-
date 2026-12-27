@@ -59,18 +59,18 @@ export default function Share() {
       <PageHeader title="Share a Listing" subtitle="Save a listing link and analyze only the content you choose to share." />
       <Card>
         <div style={{ display: "grid", gap: 16, textAlign: "left" }}>
-          <label>Listing URL<input style={fieldStyle} value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://..." /></label>
-          {showRestrictedNotice && <div role="status" style={{ padding: 12, borderRadius: 8, background: "var(--accent-bg)" }}>This URL will be saved for reference. Property Intelligence does not open or scrape this source; it analyzes only text and photos you explicitly share.</div>}
+          <label>Listing link<input style={fieldStyle} value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://..." /></label>
+          {showRestrictedNotice && <div role="status" style={{ padding: 12, borderRadius: 8, background: "var(--accent-bg)" }}>We save this link for reference. We do not copy the website. We only check the text and photos you choose to share.</div>}
           <label>Listing text<textarea style={{ ...fieldStyle, minHeight: 180 }} value={sharedText} onChange={(event) => setSharedText(event.target.value)} placeholder="Paste the address, description, price, beds, baths, and other listing details." /></label>
           <label>Title (optional)<input style={fieldStyle} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
           <label>Notes (optional)<textarea style={{ ...fieldStyle, minHeight: 90 }} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
           <label>Photos (optional)<input style={fieldStyle} type="file" accept="image/*" multiple onChange={(event) => setPhotos(Array.from(event.target.files ?? []))} /></label>
           <small>Photos upload after a property is matched or a draft is created.</small>
-          <button onClick={processShare} disabled={busy} style={{ padding: "12px 18px", border: 0, borderRadius: 8, cursor: busy ? "wait" : "pointer", fontWeight: 600 }}>{busy ? "Processing…" : "Process Share"}</button>
+          <button onClick={processShare} disabled={busy} style={{ padding: "12px 18px", border: 0, borderRadius: 8, cursor: busy ? "wait" : "pointer", fontWeight: 600 }}>{busy ? "Processing…" : "Save and check listing"}</button>
           {error && <div role="alert" style={{ color: "#b42318" }}>{error}</div>}
           {result && propertyId && (
             <div role="status" style={{ padding: 16, borderRadius: 8, background: "#f5f5f5" }}>
-              <h3 style={{ marginTop: 0 }}>{result.matched_property_id ? "Existing property matched" : "Draft property created"}</h3>
+              <h3 style={{ marginTop: 0 }}>{result.matched_property_id ? "Found your existing property" : "New draft property saved"}</h3>
               <p>{result.detected_address}</p>
               <p style={{ marginTop: 8 }}>Property ID: {propertyId}</p>
               <button onClick={() => navigate(`/properties/${propertyId}`)} style={{ marginTop: 16, padding: "10px 18px", border: 0, borderRadius: 8, cursor: "pointer", fontWeight: 600 }}>Open Property</button>

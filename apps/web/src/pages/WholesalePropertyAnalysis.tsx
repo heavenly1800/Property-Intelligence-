@@ -1,3 +1,4 @@
+import { plainDealLabel } from "./plainDealLanguage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, SetStateAction } from "react";
 import { Link } from "react-router-dom";
@@ -40,9 +41,9 @@ const scenarioMetrics: Array<[string, (outcome: UnderwritingOutcome) => string]>
   ["Resale assumption", outcome => usd(outcome.resale_value)],
   ["Negotiated seller price", outcome => usd(outcome.negotiated_purchase_price)],
   ["Rehabilitation", outcome => usd(outcome.rehab_cost)],
-  ["Buyer purchase closing", outcome => usd(outcome.acquisition.buyer_purchase_closing)],
+  ["Buyer’s purchase closing costs", outcome => usd(outcome.acquisition.buyer_purchase_closing)],
   ["Buyer contingency reserve", outcome => usd((outcome as ContingencyOutcome).buyer_contingency_cost)],
-  ["Total investor project cost", outcome => usd(outcome.buyer_project_cost)],
+  ["Buyer’s total costs", outcome => usd(outcome.buyer_project_cost)],
   ["Holding duration", outcome => outcome.holding_months + " mo"],
   ["Buyer acquisition ceiling", outcome => usd(outcome.buyer_ceiling)],
   ["Maximum seller offer", outcome => usd(outcome.max_seller_offer)],
@@ -58,10 +59,10 @@ const scenarioMetrics: Array<[string, (outcome: UnderwritingOutcome) => string]>
 ];
 
 const breakdownLabels: Record<string, string> = {
-  buyer_purchase_closing: "Buyer purchase closing",
+  buyer_purchase_closing: "Buyer’s purchase closing costs",
   buyer_closing_percentage_cost: "Percentage-based closing portion",
   buyer_closing_fixed_cost: "Fixed closing portion",
-  wholesaler_expenses: "Optional estimated wholesaler out-of-pocket expenses",
+  wholesaler_expenses: "Your own expenses (optional)",
   bundled_holding_and_financing: "Bundled holding and financing",
   bundled_disposition: "Bundled disposition costs",
   origination: "Fixed lender origination",
@@ -106,8 +107,8 @@ function MoneyMetric({ label, amount, range, pending = false, emphasized = false
   return <div className={`negotiation-metric${emphasized ? " negotiation-metric-emphasized" : ""}`}>
     <span>{label}</span>
     <strong className={emphasized && amount != null && amount < 0 ? "wholesale-warning" : undefined}>{pending ? "Calculating…" : usd(amount)}</strong>
-    {range !== undefined && !pending && <small>{range ? (range.low === range.high ? `Scenario range: ${usd(range.low)} (same in all scenarios)` :
-      `Scenario range: ${usd(range.low)} – ${usd(range.high)}`) : "Full scenario range unavailable"}</small>}
+    {range !== undefined && !pending && <small>{range ? (range.low === range.high ? `Estimated range: ${usd(range.low)} (same in all scenarios)` :
+      `Estimated range: ${usd(range.low)} – ${usd(range.high)}`) : "Full estimate range unavailable"}</small>}
   </div>;
 }
 
@@ -122,24 +123,24 @@ function NegotiatedPriceControl({ draft, editable, setDraft }: {
     setDraft(current => updateNegotiatedSellerPrice(current, next));
   };
   return <fieldset className="seller-price-control" disabled={!editable}>
-    <legend>Explore a negotiated seller price</legend>
+    <legend>Try a different offer price</legend>
     <div className="seller-price-inputs">
       <label className="seller-price-slider">
-        <span>Adjust hypothetical seller price</span>
+        <span>Move the slider to change the offer</span>
         <input type="range" min={1} max={upper} step={1} value={Math.min(upper, Math.max(1, Math.round(price)))}
           aria-valuetext={usd(price)} onChange={event => change(Number(event.target.value))} />
         <small><span>$1</span><span>{usd(upper)}</span></small>
       </label>
       <label className="wholesale-field">
-        <span>Exact negotiated seller price ($)</span>
+        <span>Enter an offer price ($)</span>
         <FormattedNumberInput value={price} onValueChange={change} min={1} max={maxNegotiatedSellerPrice} required disabled={!editable} />
       </label>
     </div>
-    <p>{linked ? "Applies the chosen seller price to all three scenarios; their other assumptions stay unchanged." :
-      "The scenarios have different seller prices. This control edits only the central price; your other scenario prices and assumptions stay intact."}</p>
+    <p>{linked ? "Changes only the seller price in all three estimates." :
+      "Your three estimates use different offer prices. This changes only the middle estimate."}</p>
     {!linked && editable && <button type="button" className="wholesale-button" onClick={() =>
-      setDraft(current => updateNegotiatedSellerPrice(current, current.scenarios.central.seller_price ?? current.asking_price, true))}>Use central seller price in all scenarios</button>}
-    {!editable && <p>This saved analysis is read-only for your role.</p>}
+      setDraft(current => updateNegotiatedSellerPrice(current, current.scenarios.central.seller_price ?? current.asking_price, true))}>Use this price in all three estimates</button>}
+    {!editable && <p>You can view this saved deal but cannot edit it.</p>}
   </fieldset>;
 }
 
@@ -148,7 +149,7 @@ function RepairAssumptionDetails({ row, result, draft }: { row: Deal; result: Un
   const automatic = basis === "bundled_assumption" && row.rehab_assumption === draft.rehab_allowance ? row.rehab_estimate_evidence : undefined;
   return <details className="wholesale-details">
     <summary>Why this repair estimate?</summary>
-    {basis === "manual_override" ? <p>The central scenario uses your explicit rehab total override. If applied from photo evidence, review the visible repair scope in the saved property’s photo analysis. This overrides the earlier bundled or itemized allowance.</p> :
+    {basis === "manual_override" ? <p>This uses the repair cost you entered. If you used a photo estimate, check the saved property photos and repair list. This replaces the earlier repair budget.</p> :
       basis === "itemized_scope" && result?.rehab ? <>
         <p>Based on the selected itemized repair scope{draft.repair_scope?.profile_name ? ` using ${draft.repair_scope.profile_name}` : ""}.</p>
         <ul>{result.rehab.items.map((item, index) => <li key={index}>{item.category} · {usd(item.low)}–{usd(item.high)}</li>)}</ul>
@@ -156,9 +157,9 @@ function RepairAssumptionDetails({ row, result, draft }: { row: Deal; result: Un
       </> : automatic ? <>
         <p>Automatic screening allowance: {automatic.profile} · Effective {automatic.effective_date}.</p>
         <p>{automatic.basis}</p>{automatic.bathroom_count_assumed && <p>Bathroom count was unavailable; one bath was assumed for screening.</p>}
-      </> : basis === "bundled_assumption" ? <p>Based on the current bundled rehab allowance of {usd(draft.rehab_allowance)}, modeled across the conservative, central, and optimistic scenarios.</p> :
+      </> : basis === "bundled_assumption" ? <p>Based on your repair budget of {usd(draft.rehab_allowance)}. We use a range of cautious, middle and more favorable estimates.</p> :
         <p>The current calculation has not returned a priced rehabilitation assumption.</p>}
-    <p>Visible work and screening assumptions are not contractor bids or a physical inspection. Hidden damage and unphotographed work require independent verification.</p>
+    <p>These are estimates, not contractor quotes or an inspection. We cannot see hidden damage or areas without photos.</p>
   </details>;
 }
 
@@ -167,13 +168,13 @@ function Comparables({ comps, excluded, row, market }: {
 }) {
   if (!comps.length && !excluded.length) return <p>No usable nearby comparable sales were returned.</p>;
   return <div className="comparable-evidence-list">
-    <p>Evidence fit uses measured relative size, distance and sale age at the scan date (20:30:20 weighting, rescaled to 100%). It is not a complete assessment of physical similarity, condition, or likelihood of resale. Valuation weight is the comparable’s separate contribution to the model.</p>
+    <p>The match percentage uses home size, distance and how recently it sold. We do not know whether the homes look alike or are in similar condition. The weight shows how much that sale affects the estimated price.</p>
     {[...comps, ...excluded].map((comp, index) => {
       const fit = comparableEvidenceFit(row.sqft, comp, market.screened_at);
       const link = comparableAddressLink(comp, market.city, market.state);
       const included = index < comps.length;
       return <details key={`${comp.source_id ?? comp.comp_address}-${index}`} className={`comparable-evidence-card${!included ? " comparable-evidence-excluded" : ""}`}>
-        <summary><span>{comp.comp_address ?? "Address unavailable"}</span><span>{usd(comp.sale_price)} · {fit ? `${fit.evidenceFit}% evidence fit` : "Evidence fit unknown"}{included ? "" : " · Excluded"}</span></summary>
+        <summary><span>{comp.comp_address ?? "Address unavailable"}</span><span>{usd(comp.sale_price)} · {fit ? `${fit.evidenceFit}% match based on available facts` : "Match unknown"}{included ? "" : " · Excluded"}</span></summary>
         <dl>
           <div><dt>Sale date</dt><dd>{comp.sale_date?.slice(0, 10) || "Unknown"}</dd></div>
           <div><dt>Square feet</dt><dd>{Number.isFinite(comp.sqft) ? comp.sqft.toLocaleString() : "Unknown"}</dd></div>
@@ -182,9 +183,9 @@ function Comparables({ comps, excluded, row, market }: {
           <div><dt>Size similarity</dt><dd>{fit ? `${fit.sizeSimilarity}%` : "Unknown"}</dd></div>
           <div><dt>Location fit (within 3 mi)</dt><dd>{fit ? `${fit.locationFit}%` : "Unknown"}</dd></div>
           <div><dt>Recency fit (180-day window)</dt><dd>{fit ? `${fit.recencyFit}% · ${fit.ageDays} days before scan` : "Unknown"}</dd></div>
-          <div><dt>Normalized valuation weight</dt><dd>{!included ? "Not used" : comp.valuation_weight == null || !Number.isFinite(comp.valuation_weight) || comp.valuation_weight < 0 || comp.valuation_weight > 1 ? "Unknown" : percent(comp.valuation_weight * 100)}</dd></div>
+          <div><dt>How much this sale affects price</dt><dd>{!included ? "Not used" : comp.valuation_weight == null || !Number.isFinite(comp.valuation_weight) || comp.valuation_weight < 0 || comp.valuation_weight > 1 ? "Unknown" : percent(comp.valuation_weight * 100)}</dd></div>
           <div><dt>Condition</dt><dd>{comp.condition ?? "Unknown / unverified"}</dd></div>
-          <div><dt>Evidence decision</dt><dd>{comp.reason ?? (included ? "Scanner comparable" : "Excluded")}</dd></div>
+          <div><dt>Why we used or skipped this sale</dt><dd>{comp.reason ?? (included ? "Scanner comparable" : "Excluded")}</dd></div>
         </dl>
         {link && <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label} ↗</a>}
         {link?.label === "Search this sold address" && <p className="scanner-muted">Address-search link only; no direct listing page was supplied or verified.</p>}
@@ -275,33 +276,33 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
     <Link to={scannerPath}>← Back to {marketName || "market results"}</Link>
     <header className="workspace-header">
       <div><h1 ref={title} tabIndex={-1}>{row.address}</h1><div className="property-meta">
-        <span>Scanner classification · {row.category}</span>
+        <span>Search result · {plainDealLabel(row.category)}</span>
         <span>{row.comparable_evidence_score == null ? row.comp_quality : `${row.comparable_evidence_score}/100 evidence · ${row.comparable_evidence_quality ?? row.comp_quality}`}</span>
-        <span>ARV and repair condition unverified</span>
-        <span>Listing representation · {listingRepresentationLabel(row)}</span>
+        <span>After-repair value and condition not confirmed</span>
+        <span>Listed by · {plainDealLabel(listingRepresentationLabel(row))}</span>
       </div></div>
       <div className="wholesale-workspace-actions"><WholesaleViewToggle />{actions}</div>
     </header>
-    {auctionStatus(row) === "likely_non_auction" && <p className="command-card wholesale-warning" role="status"><strong>Likely conventional sale (assumed).</strong> Named listing contact, no reported auction or foreclosure evidence. Underwriting is provisional; confirm the full purchase price, sale method and assignment terms before making an offer.</p>}
+    {auctionStatus(row) === "likely_non_auction" && <p className="command-card wholesale-warning" role="status"><strong>Likely regular sale (not confirmed).</strong> A listing contact is named, and no auction or foreclosure signs were found. Confirm the full price, sale type and whether you may transfer the contract to a buyer before making an offer.</p>}
 
     <section className="command-card decision-panel" aria-labelledby="wholesale-summary" aria-busy={pending}>
-      <h2 id="wholesale-summary">{usesMatchPrice ? "Matched negotiation scenario" : atAsk ? "Asking-price scenario" : "Negotiated underwriting scenario"}</h2>
-      <p>{usesMatchPrice ? "Uses the hypothetical seller price that qualified in market discovery. This is not an accepted offer or verified profit." :
-        atAsk ? "Models paying the original asking price before any seller negotiation." :
-        "Models the seller prices you have entered; confirm acceptance and condition independently."}</p>
+      <h2 id="wholesale-summary">{usesMatchPrice ? "Deal at the suggested offer" : atAsk ? "Deal at the asking price" : "Deal at your chosen offer"}</h2>
+      <p>{usesMatchPrice ? "Uses a lower offer price that fits your search. The seller has not accepted it and profit is not confirmed." :
+        atAsk ? "Shows what happens if you pay the original asking price." :
+        "Shows what could happen at your chosen price. Check that the seller accepts and verify condition."}</p>
       <div className="negotiation-hero">
         <div>
-          <p>Recommended starting seller negotiation price</p>
+          <p>Suggested starting offer</p>
           <strong className="negotiation-recommendation">{pending ? "Calculating…" : recommendation ? usd(recommendation.recommended) : "Not available"}</strong>
-          <p className="negotiation-offer-range">{recommendation ? `Modeled offer range: ${usd(recommendation.low)} – ${usd(recommendation.high)}` :
+          <p className="negotiation-offer-range">{recommendation ? `Estimated offer range: ${usd(recommendation.low)} – ${usd(recommendation.high)}` :
             pending ? "Recalculating offer range…" : "No supported negotiation range for current assumptions."}</p>
-          <small>Central model, targeting your configured net income and buyer return; not an accepted offer or verified value.</small>
+          <small>Based on your profit goal and the buyer’s target profit. Not an accepted offer or guaranteed value.</small>
           {recommendation && editable && <div className="wholesale-actions"><button type="button" className="wholesale-button"
             disabled={centralSeller === recommendation.recommended}
             onClick={() => setDraft(current => updateNegotiatedSellerPrice(current, recommendation.recommended))}>Use recommended starting price</button></div>}
         </div>
         <div className="negotiation-ask"><span>Original asking price</span><strong>{usd(row.asking_price)}</strong>
-          <small>Negotiated price being modeled: {usd(centralSeller)}</small>
+          <small>Offer price being tested: {usd(centralSeller)}</small>
           <small>{assumedDiscount == null ? "Discount unavailable" : assumedDiscount === 0 ? "At asking price" :
             `${percent(Math.abs(assumedDiscount))} ${assumedDiscount > 0 ? "below" : "above"} ask`}</small>
         </div>
@@ -314,14 +315,14 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           onClick={() => setDraft(current => withScenarioSellerPrice(current, null))}>Compare at asking price in all scenarios</button>
       </div>}
       <div className="negotiation-financial-grid">
-        <MoneyMetric label="Gross assignment fee" amount={central?.assignment_fee} range={scenarioMoneyRange(result, "assignment_fee")} pending={pending} emphasized />
-        <MoneyMetric label="Net wholesale income" amount={central?.net_wholesale_income} range={scenarioMoneyRange(result, "net_wholesale_income")} pending={pending} emphasized />
-        <MoneyMetric label="Estimated investor profit after all modeled buyer costs" amount={central?.investor_net_profit}
+        <MoneyMetric label="Your fee before expenses (assignment fee)" amount={central?.assignment_fee} range={scenarioMoneyRange(result, "assignment_fee")} pending={pending} emphasized />
+        <MoneyMetric label="Your estimated profit after expenses" amount={central?.net_wholesale_income} range={scenarioMoneyRange(result, "net_wholesale_income")} pending={pending} emphasized />
+        <MoneyMetric label="Buyer’s estimated profit after costs" amount={central?.investor_net_profit}
           range={scenarioMoneyRange(result, "investor_net_profit")} pending={pending} emphasized />
       </div>
-      <p>Central estimates and low–high ranges use the current conservative, central, and optimistic underwriting scenarios at their modeled seller prices. Gross assignment fee is before optional estimated wholesaler expenses; net wholesale income deducts those expenses.</p>
-      {draft.terms.assignment_fee == null && <p className="scanner-muted">With no fixed assignment fee, the model uses the available spread at the buyer acquisition ceiling. Lowering the seller price can increase assignment income while the buyer acquisition price and investor profit stay the same; these are hypothetical buyer-return constraints, not promised earnings.</p>}
-      {!atAsk && <details className="wholesale-details"><summary>Original asking-price snapshot (before negotiation)</summary>
+      <p>The range covers cautious, middle and more favorable estimates. Your fee is what the buyer pays you for transferring the contract. Your profit is what remains after your own expenses.</p>
+      {draft.terms.assignment_fee == null && <p className="scanner-muted">If you have not set your fee, we estimate it from the most the buyer could pay minus the seller price. A lower offer may increase your earnings while leaving the buyer’s profit unchanged. These are estimates, not promised earnings.</p>}
+      {!atAsk && <details className="wholesale-details"><summary>Compare with the original asking price</summary>
         <p>Stored scan, not recalculated with later edits. Asking {usd(row.asking_price)} · Conservative signed net at buyer ceiling {usd(row.downside_net)} · Central signed net {usd(row.net_assignment_at_asking_proxy)}.</p>
       </details>}
       {technicalView && <div className="deal-metrics">{quickFacts.map(([label, value]) => <div className="metric" key={label}>
@@ -330,7 +331,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       {row.flags && <p className="wholesale-warning">{row.flags.replaceAll("; ", " · ")}</p>}
       {Array.from(new Set([...(central?.warnings ?? []), ...(conservative?.warnings ?? [])])).map(warning =>
         <p className="wholesale-warning" key={warning}>{warning}</p>)}
-      <p role="status">{pending ? "Calculating assumptions…" : !storedResults && calculated?.error ? "Calculation needs attention." : "Assumptions calculated."}</p>
+      <p role="status">{pending ? "Updating your estimates…" : !storedResults && calculated?.error ? "Check your inputs." : "Estimates updated."}</p>
       {!pending && !storedResults && calculated?.error && <p role="alert">{calculated.error} Check rates, durations, and repair ranges.</p>}
     </section>
 
@@ -340,69 +341,69 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
         <section className="command-card deal-economics" aria-labelledby="wholesale-economics">
           <h2 id="wholesale-economics">Estimated property value, repairs and investor costs</h2>
           <div className="negotiation-financial-grid">
-            <MoneyMetric label="Estimated ARV / resale assumption (unverified)" amount={central?.resale_value}
+            <MoneyMetric label="Estimated price after repairs (ARV, not confirmed)" amount={central?.resale_value}
               range={scenarioMoneyRange(result, "resale_value")} pending={pending} />
             <MoneyMetric label="Estimated repair costs" amount={central?.rehab_cost}
               range={scenarioMoneyRange(result, "rehab_cost")} pending={pending} />
           </div>
           <RepairAssumptionDetails row={row} draft={draft} result={result} />
         <details className="wholesale-details" aria-labelledby="wholesale-comps">
-          <summary id="wholesale-comps">Comparable sales behind estimated investor profit and ARV ({comps.length} usable)</summary>
-          <p>V{market.valuation_engine_version ?? "4"} screens for similar properties within up to three miles and 180 days.
-            Weights reflect proximity, recency, and size. Evidence points describe the quality of the input sample.</p>
+          <summary id="wholesale-comps">Similar homes sold nearby ({comps.length} usable)</summary>
+          <p>We look for similar homes sold within three miles in the last 180 days.
+            Closer, more recent, similarly sized sales matter more. The score shows how strong the available sales data is.</p>
           {row.evidence_score_components && <details className="wholesale-details">
-            <summary>Evidence score breakdown</summary>
+            <summary>How we score the sales data</summary>
             <ul>{Object.entries(row.evidence_score_components).map(([key, value]) =>
               <li key={key}>{key.replaceAll("_", " ")} · {value} points</li>)}</ul>
           </details>}
           <Comparables comps={comps} excluded={row.excluded_comparables ?? []} row={row} market={market} />
         </details>
 
-          <h3>Central buyer costs</h3>
+          <h3>Buyer’s estimated costs</h3>
           <div className="negotiation-financial-grid">
-            <MoneyMetric label="Buyer acquisition price (includes assignment)" amount={costs?.acquisitionPrice} pending={pending} />
-            <MoneyMetric label="Buyer purchase closing" amount={costs?.closing} pending={pending} />
-            <MoneyMetric label="Resale expenses" amount={costs?.resale} pending={pending} />
-            <MoneyMetric label={costs?.contingencyRate != null ? `Buyer contingency reserve (${percent(costs.contingencyRate * 100)})` : "Buyer contingency reserve"} amount={costs?.contingency} pending={pending} />
-            <MoneyMetric label="Total investor project cost" amount={costs?.projectCost} pending={pending} />
-            <MoneyMetric label="Estimated investor profit after costs" amount={costs?.profit} range={scenarioMoneyRange(result, "investor_net_profit")} pending={pending} />
+            <MoneyMetric label="Price buyer pays (including your fee)" amount={costs?.acquisitionPrice} pending={pending} />
+            <MoneyMetric label="Buyer’s purchase closing costs" amount={costs?.closing} pending={pending} />
+            <MoneyMetric label="Cost to sell the home again" amount={costs?.resale} pending={pending} />
+            <MoneyMetric label={costs?.contingencyRate != null ? `Buyer’s extra-cost buffer (${percent(costs.contingencyRate * 100)})` : "Buyer’s extra-cost buffer"} amount={costs?.contingency} pending={pending} />
+            <MoneyMetric label="Buyer’s total costs" amount={costs?.projectCost} pending={pending} />
+            <MoneyMetric label="Buyer’s estimated profit after costs" amount={costs?.profit} range={scenarioMoneyRange(result, "investor_net_profit")} pending={pending} />
           </div>
           {central && !pending && <details className="wholesale-details" open={technicalView}>
-            <summary>Buyer purchase and resale closing cost breakdown</summary>
+            <summary>What the buyer pays to buy and sell</summary>
             <dl className="deal-cost-breakdown">
               <div><dt>Purchase closing — percentage portion</dt><dd>{usd(central.acquisition.buyer_closing_percentage_cost)}</dd></div>
               <div><dt>Purchase closing — fixed portion</dt><dd>{usd(central.acquisition.buyer_closing_fixed_cost)}</dd></div>
               {Object.entries(central.disposition).map(([key,value]) => <div key={key}><dt>{key === "closing" ? "Resale closing costs" : key === "commission" ? "Resale brokerage commission" : key === "other" ? "Other resale expenses" : "Bundled resale expenses"}</dt><dd>{usd(value)}</dd></div>)}
-            </dl><p>Simple mode combines resale closing and commission in one allowance. Use Technical view for itemized assumptions. No commission rate is mandatory.</p>
+            </dl><p>Simple view groups selling costs and agent fees together. Technical view lets you adjust them separately. No agent fee rate is mandatory.</p>
           </details>}
-          {!pending && costs?.contingency != null && <p>Reserve {usd(costs.contingency)}{costs.contingencyBasis != null ? ` on a nonpurchase expense basis of ${usd(costs.contingencyBasis)}` : ""} is already deducted in investor project cost and profit. If the repair allowance already includes a repair contingency, the project reserve is additional.</p>}
-          {!pending && costs && costs.contingency == null && <p className="scanner-muted">A separate buyer contingency reserve is not reported in this calculation. Legacy saved results may need recalculation under current assumptions.</p>}
+          {!pending && costs?.contingency != null && <p>The buyer’s extra buffer is {usd(costs.contingency)}{costs.contingencyBasis != null ? ` on ${usd(costs.contingencyBasis)} of costs other than the purchase price` : ""}. It is included once in the profit estimate, in addition to any separate repair buffer.</p>}
+          {!pending && costs && costs.contingency == null && <p className="scanner-muted">This saved estimate does not show a separate buyer buffer. Recalculate it using the current settings.</p>}
           {!pending && costs && (carryingCost == null || carryingCost > 0 || technicalView) && <details className="wholesale-details" open={technicalView}>
-            <summary>Buyer holding and financing costs {carryingCost != null ? `· ${usd(carryingCost)} deducted` : "· amounts not fully available"}</summary>
+            <summary>Buyer costs while owning and borrowing {carryingCost != null ? `· ${usd(carryingCost)} deducted` : "· amounts not fully available"}</summary>
             <dl className="deal-cost-breakdown">
               <div><dt>Holding expenses{draft.terms.mode === "simple" ? " (bundled holding and financing)" : ""}</dt><dd>{usd(costs.holding)}</dd></div>
               {draft.terms.mode === "detailed" && <div><dt>Financing costs (interest, points, origination)</dt><dd>{usd(costs.financing)}</dd></div>}
             </dl>
-            <p>These are modeled buyer-side expenses, not charges automatically paid by the wholesaler. Included in the investor-profit calculation where modeled.</p>
+            <p>These are the buyer’s costs, not yours. They are subtracted from the buyer’s estimated profit.</p>
           </details>}
-          <p>Estimated investor profit subtracts the buyer’s acquisition price, rehabilitation, closing, applicable carrying and financing costs, resale expenses, and reported contingency reserve from the modeled resale value. Resale and repair assumptions remain unverified.</p>
+          <p>Buyer profit = estimated selling price after repairs minus all buyer costs. The selling price and repair costs still need checking.</p>
           <div className="wholesaler-expense-box">
-            <h3>Optional estimated wholesaler out-of-pocket expense</h3>
-            <p>This is a user-set allowance for costs you expect to personally pay, not a mandatory fee or charge to use the platform. Net wholesale income is gross assignment fee less this allowance. Leave it at $0 if none are expected.</p>
+            <h3>Your own expenses (optional)</h3>
+            <p>Enter expenses you expect to pay yourself. We subtract them from your fee to estimate your profit. This is not a website fee. Leave it at $0 if you expect no expenses.</p>
             {!technicalView && editable ? <label className="wholesale-field"><span>Estimated wholesale expenses ($)</span>
               <FormattedNumberInput value={draft.terms.own_cost} emptyWhenZero min={0} max={100_000_000} onValueChange={value => {
                 if (value !== null && (!Number.isFinite(value) || value < 0 || value > 100_000_000)) return;
                 setDraft(current => ({ ...current, terms: { ...current.terms, own_cost: value ?? 0 } }));
               }} placeholder="No expense" /></label> : <strong>{usd(draft.terms.own_cost)}</strong>}
-            <p>Desired net income target: {draft.terms.target_fee ? usd(draft.terms.target_fee) : "No minimum target"}.</p>
+            <p>Your profit goal: {draft.terms.target_fee ? usd(draft.terms.target_fee) : "No minimum target"}.</p>
           </div>
-          {!technicalView && <p className="scanner-muted">Expand Technical view to inspect or adjust scenario-specific valuations, repair, financing and cash assumptions.</p>}
+          {!technicalView && <p className="scanner-muted">Choose Technical to see or change the detailed calculations.</p>}
         </section>
         {crmPropertyId ? <WholesalePhotoEvidence propertyId={crmPropertyId} editable={editable}
           applyEstimate={range => setDraft(current => applyPhotoRepairRange(current, range))} /> :
-          <section className="command-card"><h2>Property photos and renovation evidence</h2>
-            <p>{editable ? "Save this opportunity to the CRM and open its saved analysis to upload photos you took or have permission to reuse and review priced AI-visible repair evidence." :
-              "Photo-informed renovation estimates are available in a saved CRM analysis."}</p></section>}
+          <section className="command-card"><h2>Property photos and repair estimates</h2>
+            <p>{editable ? "Save this deal to upload photos you took or have permission to use. AI can estimate the repairs it sees." :
+              "Photo-based repair estimates are available for saved deals."}</p></section>}
         {technicalView && <fieldset className="wholesale-controls-frame" disabled={!editable}>
           <UnderwritingControls draft={draft} setDraft={setDraft} restore={() => setDraft(current => restoreMarketValues(current, row))} />
           {row.rehab_estimate_evidence && <section className="command-card">

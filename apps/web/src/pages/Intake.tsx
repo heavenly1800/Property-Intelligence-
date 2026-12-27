@@ -7,13 +7,13 @@ export default function Intake() {
   return (
     <DashboardLayout>
       <PageHeader
-        title="Property Intake"
-        subtitle="Paste an address, APN, or property link to begin analysis."
+        title="Add a property"
+        subtitle="Enter an address, parcel number (APN), or link to start checking a property."
       />
 
       <PropertyIntakeForm />
       <div style={{ marginTop: 20 }}>
-        <Link to="/share">Share Listing</Link>
+        <Link to="/share">Save a listing</Link>
         <p>Paste listing text, save its source URL, and optionally attach photos.</p>
       </div>
     </DashboardLayout>

@@ -99,8 +99,8 @@ export function ExaPriorityResearch({ candidates, offset, market, exaBudget, onB
       const permitted = eligible.some(candidate => candidate.property_id === id);
       return <li key={id ?? row.address}>
         <strong>{row.address}</strong><br/>
-        <small>Sale method unverified · Cached advertised amount {usd(row.asking_price)} (not verified asking price).</small><br/>
-        <small>Hypothetical conservative net {usd(screening.conservative)} · {screening.percent}% of target only if ordinary sale terms and assumptions are confirmed.</small>
+        <small>Sale method unverified · Saved advertised price {usd(row.asking_price)} (not verified asking price).</small><br/>
+        <small>Cautious estimated profit {usd(screening.conservative)} · {screening.percent}% of target only if ordinary sale terms and assumptions are confirmed.</small>
         {link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}
         {exaBudget?.enabled && id && <div className="scanner-source-research">
           <button className="wholesale-button" type="button" disabled={busy || !permitted || !!result} onClick={() => void run([row])}>
@@ -109,7 +109,7 @@ export function ExaPriorityResearch({ candidates, offset, market, exaBudget, onB
         </div>}
         {result?.error && <p role="alert" className="scanner-error">{result.error}</p>}
         {result?.state === "complete" && <div role="status">
-          <p className="scanner-muted">Source links only. Open a permitted original source and confirm exact address, full asking price, active status and sale method. A link alone does not verify eligibility.</p>
+          <p className="scanner-muted">These are links to check, not confirmed facts. Check the address, full asking price, whether the listing is active and how it is being sold.</p>
           {result.sources?.length ? <ul>{result.sources.map(item => <li key={item.url}><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> <small>({new URL(item.url).hostname})</small></li>)}</ul> : <p>No source links found. Sale method remains unverified.</p>}
         </div>}
       </li>;

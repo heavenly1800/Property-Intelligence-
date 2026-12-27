@@ -18,10 +18,10 @@ export default function ListingPhotoAvailability({ row, saved = false, editable 
       </svg>
     </span>
     <div><strong>Listing photos unavailable</strong>
-      <p>RentCast does not include listing photos in its documented data feed.</p>
+      <p>Our current listing-data source does not supply photos.</p>
       {source ? <a href={source} target="_blank" rel="noopener noreferrer">Open supplied listing source ↗</a>
         : search ? <a href={search} target="_blank" rel="noopener noreferrer">Search for the listing and photos ↗</a>
-        : <p>No direct listing link available.</p>}
+        : <p>No original listing link available.</p>}
       {saved && <p>{editable ? "You can upload your own photos or images you have permission to reuse in the private gallery." : "Any permitted photos shared with this workspace appear in the private gallery."}</p>}
     </div>
   </div>;
