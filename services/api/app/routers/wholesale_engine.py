@@ -327,7 +327,43 @@ def rank_rows(rows, target):
     ))
 
 
+def research_inventory(listings, a):
+    """Return only source listing facts, without residential economics or implied value."""
+    rows = []
+    seen = set()
+    for listing in listings:
+        if not isinstance(listing, dict) or listing.get("status") != "Active":
+            continue
+        address = record_text(listing.get("formattedAddress"))
+        if record_text(listing.get("propertyType")).casefold() != a.property_type.casefold():
+            continue
+        price = finite_number(listing.get("price"))
+        if not address or price is None or not 0 < price <= a.max_price:
+            continue
+        property_id = property_identity(listing, address, coordinates(listing))
+        if property_id in seen:
+            continue
+        seen.add(property_id)
+        lot_size = finite_number(listing.get("lotSize"))
+        sqft = finite_number(listing.get("squareFootage"))
+        rows.append({
+            "property_id": property_id, "address": address, "property_type": a.property_type,
+            "city": record_text(listing.get("city")) or None,
+            "state": record_text(listing.get("state")) or None,
+            "asking_price": price, "lot_size": lot_size if lot_size and lot_size > 0 else None,
+            "sqft": sqft if sqft and sqft > 0 else None,
+            "days_on_market": nonnegative_number(listing.get("daysOnMarket")),
+            "listing_source_url": listing_url(listing),
+            "listing_search_url": "https://www.google.com/search?" + urlencode({"q": address + " real estate listing"}),
+            "listing_last_seen_at": listing_date(listing.get("lastSeenDate")),
+            "research_only": True,
+        })
+    return sorted(rows, key=lambda row: (row["asking_price"], address_key(row["address"])))
+
+
 def analyze(listings, sales, a, *, today=None):
+    if a.property_type in {"Land", "Apartment"}:
+        return [], []
     today = today or date.today()
     sales, grouped_sales = prepare_sales(sales, today)
     terms = UnderwritingTerms(bundled_holding=a.holding, bundled_resale_rate=a.resale_rate, buy_rate=a.buy_rate,
@@ -336,6 +372,9 @@ def analyze(listings, sales, a, *, today=None):
     seen_properties = set()
     for listing in listings:
         if not isinstance(listing, dict) or listing.get("status") != "Active":
+            continue
+        raw_type = record_text(listing.get("propertyType"))
+        if raw_type and raw_type.casefold() != a.property_type.casefold():
             continue
         price = finite_number(listing.get("price"))
         sqft = finite_number(listing.get("squareFootage"))
@@ -394,6 +433,7 @@ def analyze(listings, sales, a, *, today=None):
             "listing_reference": reference_from_listing(listing.get("lastSeenDate")).model_dump(mode="json"),
             "asking_price": price,
             "sqft": sqft,
+            "lot_size": nonnegative_number(listing.get("lotSize")),
             "days_on_market": subject["days_on_market"],
             "sold_comp_count": len(matches),
             "valuation_engine_version": VALUATION_ENGINE_VERSION,
