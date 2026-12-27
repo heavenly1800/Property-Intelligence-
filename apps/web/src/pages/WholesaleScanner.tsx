@@ -10,6 +10,7 @@ import SavedWholesaleOpportunity from "./SavedWholesaleOpportunity";
 import SaveWholesaleOpportunity from "./SaveWholesaleOpportunity";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
+import ListingPhotoAvailability from "./ListingPhotoAvailability";
 import { OptimizationDetails } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
 import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, eligibilityOptions, exclusionOptions,
@@ -18,7 +19,7 @@ import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
   optimizationMoney, optimizationShortfall, optimizationThreshold, preferredSellerPrice,
-  isResearchPropertyType, providerPropertyTypes, safeListingLink, scanAssumptions, selectedComparables, selectedDeal, usd,
+  isResearchPropertyType, providerPropertyTypes, scanAssumptions, selectedComparables, selectedDeal, usd,
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, ProviderPropertyType, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
 import {
@@ -92,8 +93,6 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
 }
 
 function OpportunityCard({ row, result, exclusions, match, technical, children }: { row: Deal; result: ScanResult; exclusions: Exclusion[]; match: FinancialMatch; technical: boolean; children: ReactNode }) {
-  const listingSource = safeListingLink(row.listing_source_url);
-  const listingLink = listingSource ?? safeListingLink(row.listing_search_url);
   const diagnostic = row.optimization;
   const acquisition = assessAcquisition(row, exclusions);
   const strategy = row.strategy_analysis?.central;
@@ -127,6 +126,7 @@ function OpportunityCard({ row, result, exclusions, match, technical, children }
       {technical && <p className="scanner-muted">{acquisition.financial}</p>}
       {listed && technical && <p className="scanner-muted">Listed assignment · last seen {strategy.reference_last_seen_on ?? "unavailable"} · {strategy.reference_status.replaceAll("_", " ")}</p>}
     </div>
+    <ListingPhotoAvailability row={row} />
     <div className="scanner-price-line"><div><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
       <div><span>Comparable evidence</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
         {row.comparable_evidence_score != null && ` · ${row.comparable_evidence_score}/100`}</strong></div>
@@ -181,9 +181,6 @@ function OpportunityCard({ row, result, exclusions, match, technical, children }
         {comp.comp_address ?? "Address unavailable"} · {usd(comp.sale_price)} · {comp.sale_date?.slice(0, 10)} · {comp.distance_miles} mi · {comp.sqft?.toLocaleString()} sq ft
         {comp.valuation_weight != null && <> · {percent(comp.valuation_weight * 100)} weight</>}
       </p>)}
-      {listingLink && <a href={listingLink} target="_blank" rel="noreferrer">
-        {listingSource ? "Open listing source" : "Search for the listing"}
-      </a>}
     </details>
     <div className="scanner-card-actions">{children}</div>
   </article>;
@@ -442,13 +439,12 @@ export default function WholesaleScanner() {
         <div className="scanner-section-heading"><h2 id="research-results">Research inventory (unscored)</h2></div>
         <p>These listings have not been evaluated for profitability. The available data does not establish land development potential or apartment income and operating expenses. No house-repair or resale assumptions are applied.</p>
         <div className="scanner-cards">{(result.research_rows ?? []).filter(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price).map(row => {
-          const href = safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url);
           return <article className="command-card" key={row.property_id}>
             <p className="scanner-kicker">{row.property_type} · Research only</p><h3>{row.address}</h3>
             <p>Asking {usd(row.asking_price)} · {row.days_on_market ?? "Unknown"} days on market</p>
             {row.property_type === "Land" ? <p>Lot size: {row.lot_size ? `${row.lot_size.toLocaleString()} sq ft (${(row.lot_size / 43560).toFixed(2)} acres)` : "Unavailable"} · {row.lot_size ? `${(row.asking_price / row.lot_size).toFixed(2)} dollars per lot sq ft asking` : "No per-area asking price"}</p>
               : <p>Building size: {row.sqft ? `${row.sqft.toLocaleString()} sq ft` : "Unavailable"}</p>}
-            {href && <a href={href} target="_blank" rel="noreferrer">{safeListingLink(row.listing_source_url) ? "Open listing source" : "Search for the listing"}</a>}
+            <ListingPhotoAvailability row={row} />
           </article>;
         })}</div>
         {!(result.research_rows ?? []).some(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price) && <EmptyState message="No research listings fit these price bounds in the cached snapshot." />}

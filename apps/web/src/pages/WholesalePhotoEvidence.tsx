@@ -15,7 +15,7 @@ export default function WholesalePhotoEvidence({ propertyId, editable, applyEsti
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [applied, setApplied] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
 
   const refresh = useCallback(() => {
     let active = true;
@@ -36,7 +36,7 @@ export default function WholesalePhotoEvidence({ propertyId, editable, applyEsti
   const range = photoRepairRange(summary);
   return <section className="facts-card wholesale-details" aria-label="Photo evidence and rehab estimate">
     <h2>Property photos &amp; visible rehab estimate</h2>
-    <p>Use your own permitted property photos. The estimate combines visible repair scope and regional labor/material assumptions, not a physical inspection or contractor quote.</p>
+    <p>Private gallery: use your own property photos or photos you have permission to reuse. These are workspace uploads, not automatically sourced listing photos. The estimate combines visible repair scope and regional labor/material assumptions, not a physical inspection or contractor quote.</p>
     {loading ? <p role="status">Loading saved condition evidence…</p> : error ? <p role="alert" className="wholesale-warning">{error}</p> : !range || !summary ?
       <p>No completed photo analysis with a usable repair range. The existing screening or manually entered allowance remains in effect.</p> : <>
         <div className="wholesale-breakdown">

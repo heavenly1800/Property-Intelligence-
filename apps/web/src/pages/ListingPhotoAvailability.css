@@ -1,0 +1,7 @@
+.listing-photo-availability {
+  display:flex; gap:12px; align-items:flex-start; padding:12px; border:1px dashed currentColor;
+  border-radius:10px; margin:8px 0; font-size:.86rem;
+}
+.listing-photo-availability .listing-photo-icon { display:grid; place-items:center; width:36px; height:36px; flex:0 0 36px; border:1px solid currentColor; border-radius:8px; opacity:.8; }
+.listing-photo-availability p { margin:4px 0; line-height:1.4; }
+.listing-photo-availability a { display:inline-block; padding:5px 0; font-weight:600; text-decoration:underline; }
