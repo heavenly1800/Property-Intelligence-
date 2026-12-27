@@ -64,6 +64,20 @@ def _text(value, limit=160):
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
+def listing_representation(record):
+    """Only explicit owner listing labels or supplied representative metadata."""
+    source = _text(record.get("listingSource")).casefold()
+    owner = source in {"fsbo", "for sale by owner", "owner listed", "owner-listed"}
+    agent = any(isinstance(record.get(key), dict) and any(_text(record[key].get(field)) for field in ("name", "email", "phone")) for key in ("listingAgent", "listingOffice"))
+    if owner and agent:
+        return {"status":"unknown","basis":"Conflicting owner-listing label and representative metadata."}
+    if owner:
+        return {"status":"owner_listed","basis":"Explicit owner-listed source label in cached listing."}
+    if agent:
+        return {"status":"agent_represented","basis":"Listing agent or brokerage metadata supplied by source; verify actual representation."}
+    return {"status":"unknown","basis":"Source does not identify owner listing or agent/brokerage representation."}
+
+
 def _match_context(text, match):
     prefix = re.split(r"[.;!?:\n]|\bbut\b", text[max(0, match.start()-100):match.start()], flags=re.I)[-1]
     if NEGATION.search(prefix.rstrip("-") + " "):

@@ -33,3 +33,43 @@
 .wholesale-checklist input { margin-right: 5px; }
 .wholesale-warning { color: #912018; }
 @media (max-width: 650px) { .wholesale-scenarios { grid-template-columns: minmax(0, 1fr); } }
+
+/* Deal-focused guidance: one prominent offer, then editable price and the
+   current gross/net and buyer outcomes. No finance calculation is done in CSS/UI. */
+.wholesale-workspace .negotiation-hero {
+  display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(150px, 1fr);
+  gap: 20px; padding: 18px; border-radius: 12px; background: #edf8f6;
+  border: 1px solid #b2ded8; margin-block: 14px; color: #123d40;
+}
+.negotiation-hero p:first-child { font-size: .9rem; font-weight: 700; }
+.negotiation-recommendation { font-size: clamp(1.8rem, 4vw, 2.8rem); line-height: 1.15; display: block; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.negotiation-hero .negotiation-offer-range { font-size: 1rem; font-weight: 650; }
+.negotiation-hero small { display: block; line-height: 1.45; color: #365d60; }
+.negotiation-ask { align-self: center; display: grid; gap: 5px; border-left: 1px solid #b2ded8; padding-left: 16px; }
+.negotiation-ask strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.negotiation-ask > span { font-weight: 650; }
+.seller-price-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .45fr); gap: 16px; align-items: start; }
+.seller-price-slider { display: grid; gap: 7px; padding-top: 6px; color: #344054; font-size: .88rem; }
+.seller-price-slider input[type="range"] { width: 100%; margin: 4px 0; accent-color: #087a72; min-height: 30px; cursor: pointer; }
+.seller-price-slider small { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; color: #475467; }
+.negotiation-financial-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; margin-block: 12px; }
+.negotiation-metric { display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; min-width: 0; background: #f8fafc; }
+.negotiation-metric > span { font-size: .85rem; color: #344054; }
+.negotiation-metric > strong { font-size: 1.18rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.negotiation-metric > small { font-size: .79rem; color: #475467; }
+.negotiation-metric-emphasized { background: #f4faf9; border-color: #cfe2df; }
+.negotiation-metric-emphasized strong { font-size: clamp(1.2rem, 2vw, 1.55rem); }
+.deal-cost-breakdown, .comparable-evidence-card dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px; margin-block: 10px; }
+.deal-cost-breakdown dt, .comparable-evidence-card dt { color: #475467; font-size: .85rem; }
+.deal-cost-breakdown dd, .comparable-evidence-card dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.wholesaler-expense-box { border: 1px solid #cfe2df; padding: 12px; border-radius: 8px; margin-top: 14px; background: #f6faf9; }
+.wholesaler-expense-box .wholesale-field { max-width: 260px; }
+.comparable-evidence-list { display: grid; gap: 8px; padding-block: 8px; }
+.comparable-evidence-card { border: 1px solid #d8e0e8; border-radius: 8px; padding: 10px; background: #f8fafc; }
+.comparable-evidence-card summary span { margin-right: 10px; }
+.comparable-evidence-card summary span:last-child { color: #344054; font-size: .85rem; }
+.comparable-evidence-excluded { border-style: dashed; }
+@media (max-width: 630px) {
+  .wholesale-workspace .negotiation-hero, .seller-price-inputs { grid-template-columns: minmax(0, 1fr); }
+  .negotiation-ask { border-left: 0; padding: 12px 0 0; border-top: 1px solid #b2ded8; }
+}

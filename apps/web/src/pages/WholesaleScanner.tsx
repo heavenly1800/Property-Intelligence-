@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
+import { conditionFilters, conditionLabel, listingRepresentationLabel, type ConditionFilter, type ReviewedCondition } from "./wholesaleConditionModel";
 import type { ReactNode } from "react";
 import { Link, useMatch } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -34,7 +35,7 @@ import "./WholesaleScanner.css";
 const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type">, string> = {
   max_price: "Maximum asking price ($)", repair: "Manual rehabilitation budget ($)", holding: "Holding and financing ($)",
   buy_rate: "Buyer closing (%)", resale_rate: "Resale expenses (%)", investor_margin: "Investor profit (% of value)",
-  own_cost: "Wholesaler expenses ($)", target_fee: "Desired net wholesale income ($, optional)",
+  own_cost: "Optional estimated wholesaler out-of-pocket cost ($)", buyer_contingency_rate: "Buyer contingency reserve (% of non-purchase costs)", target_fee: "Desired net wholesale income ($, optional)",
 };
 const primaryFinancialInputs = ["target_fee"] as const;
 const optimizationFilters = ["Near target", "Negotiation opportunity", "Cost-sensitive opportunity", "Potentially salvageable"];
@@ -92,7 +93,7 @@ function MarketSummary({ result, budget, technical }: { result: ScanResult; budg
   </section>;
 }
 
-function OpportunityCard({ row, result, exclusions, match, technical, children }: { row: Deal; result: ScanResult; exclusions: Exclusion[]; match: FinancialMatch; technical: boolean; children: ReactNode }) {
+function OpportunityCard({ row, result, exclusions, match, technical, children, reviewedCondition, onReviewCondition }: { row: Deal; result: ScanResult; exclusions: Exclusion[]; match: FinancialMatch; technical: boolean; children: ReactNode; reviewedCondition?: ReviewedCondition; onReviewCondition?: (value: ReviewedCondition | undefined) => void }) {
   const diagnostic = row.optimization;
   const acquisition = assessAcquisition(row, exclusions);
   const strategy = row.strategy_analysis?.central;
@@ -122,11 +123,27 @@ function OpportunityCard({ row, result, exclusions, match, technical, children }
       {reviewFlag(row) && <span className="scanner-classification scanner-review">Verification required</span>}
       <h3>{row.address}</h3>
       <p className="scanner-facts">{facts.length ? facts.join(" · ") : "Listing characteristics unavailable"}</p>
+      <p className="scanner-muted"><strong>Listing representation:</strong> {listingRepresentationLabel(row)}</p>
       <p><strong>{acquisition.readiness}</strong> · {acquisition.eligibility}</p>
       {technical && <p className="scanner-muted">{acquisition.financial}</p>}
       {listed && technical && <p className="scanner-muted">Listed assignment · last seen {strategy.reference_last_seen_on ?? "unavailable"} · {strategy.reference_status.replaceAll("_", " ")}</p>}
     </div>
     <ListingPhotoAvailability row={row} />
+    <div className="facts-card">
+      <strong>{conditionLabel(row)}</strong>
+      <p className="scanner-muted">{row.acquisition_evidence?.remarks_available ? "Listing statements only, not AI observations or a physical inspection." : "The listing data supplied no usable descriptive remarks. The feed does not include listing photos."}</p>
+      {onReviewCondition && <label className="wholesale-field"><span>User-reviewed condition (optional)</span>
+        <select value={reviewedCondition ?? ""} onChange={event => onReviewCondition((event.target.value || undefined) as ReviewedCondition | undefined)}>
+          <option value="">No user review / clear</option><option value="repair">Repairs needed</option>
+          <option value="renovated">Renovated or move-in ready</option><option value="unknown">Unknown after review</option>
+        </select>
+        <small>After checking the original listing or permitted photos, record your own review. Kept in this search session, not a source claim or AI conclusion.</small>
+      </label>}
+      {reviewedCondition && <p><strong>User review:</strong> {reviewedCondition === "repair" ? "Repairs needed" : reviewedCondition === "renovated" ? "Renovated or move-in ready" : "Unknown after review"} · used for sorting and condition filters only.</p>}
+      {!!row.listing_condition_evidence?.claims.length && <details><summary>Listing condition evidence</summary>
+        <ul>{row.listing_condition_evidence.claims.map((claim, index) => <li key={index}>{claim.source}: “{claim.observation}”</li>)}</ul>
+      </details>}
+    </div>
     <div className="scanner-price-line"><div><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
       <div><span>Comparable evidence</span><strong className="wholesale-capitalize">{evidenceQuality(row)}
         {row.comparable_evidence_score != null && ` · ${row.comparable_evidence_score}/100`}</strong></div>
@@ -173,7 +190,7 @@ function OpportunityCard({ row, result, exclusions, match, technical, children }
     <details open={technical}>
       <summary>Comparable sales and deal costs · {row.sold_comp_count} comps</summary>
       {row.flags && <p>{row.flags}</p>}
-      <p>Upside net {usd(row.upside_net)} · Buyer closing {usd(row.buyer_purchase_closing_estimate)} · Resale costs {usd(row.buyer_resale_cost_estimate)} · Net margin {percent(row.net_margin_at_asking_pct)}</p>
+      <p>Upside net {usd(row.upside_net)} · Buyer closing {usd(row.buyer_purchase_closing_estimate)} · Resale costs {usd(row.buyer_resale_cost_estimate)} · Buyer contingency at ceiling {usd(row.buyer_contingency_estimate)} · Net margin {percent(row.net_margin_at_asking_pct)}</p>
       {row.downside_max_seller_offer != null && <p>Conservative seller offer {usd(row.downside_max_seller_offer)}</p>}
       {row.evidence_score_components && <p>Evidence points · {Object.entries(row.evidence_score_components)
         .map(([key, value]) => key.replaceAll("_", " ") + " " + value).join(" · ")}</p>}
@@ -196,7 +213,7 @@ export default function WholesaleScanner() {
   function primaryInput(key: "max_price" | typeof primaryFinancialInputs[number]) {
     return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
       <FormattedNumberInput required={key === "max_price"} disabled={busy} min={key === "max_price" ? 1 : 0} max={100000000}
-        emptyWhenZero={key === "target_fee"} placeholder={key === "target_fee" ? "No minimum target" : undefined} value={inputs[key]} onValueChange={value =>
+        emptyWhenZero={key === "target_fee"} placeholder={key === "target_fee" ? "No minimum target" : undefined} value={inputs[key] ?? 0} onValueChange={value =>
           setMarket(current => ({ ...current, page: 0, inputs: { ...current.inputs, [key]: value ?? 0 } }))
         } />
     </label>;
@@ -257,7 +274,7 @@ export default function WholesaleScanner() {
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
-        filters: { ...defaultFilters, sort: "motivation" as const }, acquisitionView: "all",
+        filters: { ...defaultFilters, sort: "condition" as const }, acquisitionView: "all",
       }));
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 409 && !liveMode
@@ -314,7 +331,8 @@ export default function WholesaleScanner() {
   const matchingRows = matchScreen.rows;
   const scoped = acquisitionResults(matchingRows, minimumPrice, inputs.max_price, exclusions, acquisitionView);
   const counts = acquisitionCounts(matchingRows, minimumPrice, inputs.max_price, exclusions);
-  const visible = rankByMatch(selectOpportunities(scoped, filters, exclusions), matchScreen.matches);
+  const reviewedCondition = (row: Deal) => row.property_id ? workspaces[row.property_id]?.reviewedCondition : undefined;
+  const visible = rankByMatch(selectOpportunities(scoped, filters, exclusions, reviewedCondition), matchScreen.matches);
   const page = resultPage(visible, market.page);
   const mode = resultState(result, busy, error, visible.length);
 
@@ -387,13 +405,14 @@ export default function WholesaleScanner() {
                   ? [...current.exclusions, key] : current.exclusions.filter(value => value !== key) }));
               }} /> {label}</label>)}</div>
           </details>
-          <details className="wholesale-details"><summary>Screening assumptions</summary>
+          <details className="wholesale-details"><summary>Screening assumptions · buyer reserve {inputs.buyer_contingency_rate ?? 0}%</summary>
+            <p className="scanner-muted">Buyer reserve applies to modeled non-purchase costs. If the repair allowance already includes a repair contingency, this project reserve is additional. Wholesaler expenses are optional estimated out-of-pocket costs, not mandatory fees.</p>
             <div className="wholesale-fields">{(Object.keys(labels) as (keyof typeof labels)[])
               .filter(key => key !== "max_price" && key !== "repair" && !primaryFinancialInputs.some(primary => primary === key)).map(key => {
               const rate = key.endsWith("_rate") || key === "investor_margin";
               return <label className="wholesale-field" key={key}><span>{labels[key]}</span>
                 <FormattedNumberInput required disabled={busy} min={0} max={rate ? 99 : 100000000}
-                  value={inputs[key]} onValueChange={value =>
+                  value={inputs[key] ?? 0} onValueChange={value =>
                     setMarket(current => ({ ...current, inputs: { ...current.inputs, [key]: value ?? 0 } }))
                   } />
               </label>;
@@ -461,6 +480,9 @@ export default function WholesaleScanner() {
           <p className="scanner-muted">Excluded: {matchScreen.rejected.price} price bounds · {matchScreen.rejected.terms} transaction/price restrictions · {matchScreen.rejected.evidence} insufficient financial evidence · {matchScreen.rejected.nonPositive} non-positive projected net · {matchScreen.rejected.belowTarget} below {minimumMatchPercent}% of target.</p>
         </div>
         <div className="scanner-filter-grid">
+          <label className="wholesale-field"><span>Listing condition</span><select value={filters.condition ?? "all"} onChange={event => filter("condition", event.target.value as ConditionFilter)}>
+            {Object.entries(conditionFilters).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select><small>Uses cached listing claims or your own marked review. Unknown is not assumed distressed or renovated. No new provider requests.</small></label>
           <label className="wholesale-field"><span>Search address</span><input type="search" value={filters.address} onChange={event => filter("address", event.target.value)} /></label>
           <label className="wholesale-field"><span>Tie-break sort (same match percentage)</span><select value={filters.sort} onChange={event => filter("sort", event.target.value as MarketSort)}>
             {Object.entries(marketSorts).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
@@ -546,7 +568,10 @@ export default function WholesaleScanner() {
           <button type="button" className="wholesale-button" onClick={() => setMarket(current => ({ ...current, page: 0, acquisitionView: "all", filters: { ...defaultFilters, sort: "motivation" } }))}>Clear filters</button>
         </div>}
 
-        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result} exclusions={exclusions} match={matchScreen.matches.get(row)!} technical={technicalView}>
+        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result} exclusions={exclusions} match={matchScreen.matches.get(row)!} technical={technicalView} reviewedCondition={reviewedCondition(row)} onReviewCondition={row.property_id ? value => {
+            const id = row.property_id!;
+            setMarket(current => ({ ...current, workspaces: { ...current.workspaces, [id]: { ...current.workspaces[id], reviewedCondition: value } } }));
+          } : undefined}>
           {row.property_id && <Link className="scanner-primary" to={analysisPath(row.property_id)}
             onClick={() => { const scroll = window.scrollY; setMarket(current => ({ ...current, resultsScroll: scroll })); }}>Analyze property</Link>}
           {saveAction(row, result)}

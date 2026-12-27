@@ -1,0 +1,6 @@
+.seller-evidence{margin-block:14px}
+.seller-evidence-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-block:12px}
+.seller-evidence-actions{display:flex;gap:10px;flex-wrap:wrap;margin-block:12px}
+.seller-evidence-actions a{display:inline-flex;align-items:center;text-decoration:none}
+.seller-evidence details{margin-top:14px;padding-top:14px;border-top:1px solid #d7e4e6}
+.seller-evidence summary{font-weight:600;cursor:pointer}

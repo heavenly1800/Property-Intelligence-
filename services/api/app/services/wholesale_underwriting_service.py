@@ -18,10 +18,11 @@ MODEST_DISCOUNT_PCT = 15
 MODEST_SAVINGS_FRACTION = .20
 REFERENCE_MAX_AGE_DAYS = 30
 FORMULAS = {
-    "buyer_ceiling": "(Resale proceeds before price-dependent acquisition costs − rehab − fixed costs − required investor profit) ÷ (1 + buyer closing rate + interest and points per dollar of acquisition).",
-    "seller_ceiling": "Buyer acquisition ceiling − wholesale transaction expenses − desired net wholesale income. A fixed assignment fee also caps the seller price.",
-    "investor_return": "Investor net profit ÷ total project cost, including purchase, rehab, holding, financing expenses, and disposition.",
-    "break_even_value": "Buyer costs before percentage-based resale charges ÷ (1 − percentage resale charges).",
+    "buyer_ceiling": "(Resale proceeds after resale costs and their contingency − rehab and fixed costs including contingency − required investor profit) ÷ (1 + price-dependent acquisition costs including contingency).",
+    "buyer_contingency": "Reserve = entered percentage × all non-purchase buyer project expenses (rehab, holding, financing expenses, purchase closing, resale/disposition). Principal and credited deposits are excluded. Reserve is deducted once from modeled profit, on the entered rehab allowance (which may itself include a repair-specific allowance); it is not a verified expense.",
+    "seller_ceiling": "Buyer acquisition ceiling − optional estimated wholesaler out-of-pocket expenses − desired net wholesale income. A fixed assignment fee also caps the seller price.",
+    "investor_return": "Investor net profit ÷ total project cost, including purchase, rehab, holding, financing expenses, disposition, and contingency reserve.",
+    "break_even_value": "Buyer costs before percentage-based resale charges including contingency ÷ (1 − percentage resale charges including contingency).",
     "cash": "Earnest money is modeled as credited or recoverable under the contract. Loan principal funds purchase and is repaid on resale. Both are shown separately from expenses.",
 }
 
@@ -67,6 +68,8 @@ def finite_percent(value, basis):
 def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_rate, resale_rate,
                              terms, net, profit, required_profit, buyer_limit=None):
     """Invert the same linear cost model used by buyer_ceiling."""
+    multiplier = 1 + terms.buyer_contingency_rate
+    repair, carry, fixed_costs, price_rate, resale_rate = (value * multiplier for value in (repair, carry, fixed_costs, price_rate, resale_rate))
     def criterion(current, threshold, *, maximum=False):
         if current is None or threshold is None:
             return {"status": "unavailable", "current": current, "threshold": threshold,
@@ -132,11 +135,11 @@ def optimization_diagnostics(price, resale, repair, carry, fixed_costs, price_ra
         actual_fee = net + terms.own_cost if net is not None else None
         criteria["buyer_discount"] = criterion(price + actual_fee if actual_fee is not None else None,
                                                buyer_limit, maximum=True)
-    threshold("max_rehab", rehab_limit if not fixed_fee_shortfall and price_valid and rehab_limit >= 0 else None)
-    threshold("max_holding", holding_limit if not fixed_fee_shortfall and price_valid and holding_limit >= 0 else None)
-    threshold("rehab_savings", max(0, repair - rehab_limit) if thresholds["max_rehab"]["value"] is not None else None)
-    threshold("holding_savings", max(0, carry - holding_limit) if thresholds["max_holding"]["value"] is not None else None)
-    threshold("combined_expense_savings", combined_gap if not fixed_fee_shortfall and price_valid and combined_gap <= repair + carry else None)
+    threshold("max_rehab", rehab_limit / multiplier if not fixed_fee_shortfall and price_valid and rehab_limit >= 0 else None)
+    threshold("max_holding", holding_limit / multiplier if not fixed_fee_shortfall and price_valid and holding_limit >= 0 else None)
+    threshold("rehab_savings", max(0, repair - rehab_limit) / multiplier if thresholds["max_rehab"]["value"] is not None else None)
+    threshold("holding_savings", max(0, carry - holding_limit) / multiplier if thresholds["max_holding"]["value"] is not None else None)
+    threshold("combined_expense_savings", combined_gap / multiplier if not fixed_fee_shortfall and price_valid and combined_gap <= repair + carry else None)
     fixed_project = acquisition * (1 + price_rate) + repair + fixed_costs
     minimum_resale = max(
         (fixed_project + terms.minimum_investor_profit) / (1 - resale_rate),
@@ -219,7 +222,8 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
     fixed_costs = carry + origination + closing_fixed + resale_fixed
     price_cost_rate = terms.buy_rate + interest_per_dollar + points_per_dollar
 
-    investor_maximum = buyer_ceiling(resale, repair, fixed_costs, price_cost_rate, resale_rate,
+    multiplier = 1 + terms.buyer_contingency_rate
+    investor_maximum = buyer_ceiling(resale, repair * multiplier, fixed_costs * multiplier, price_cost_rate * multiplier, resale_rate * multiplier,
                             terms.investor_margin, terms.minimum_investor_profit) if resale is not None else None
     maximum = (min(investor_maximum, buyer_limit)
                if investor_maximum is not None and buyer_limit is not None else investor_maximum)
@@ -235,7 +239,7 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
     if detailed:
         disposition["other"] = resale_fixed
 
-    purchase_closing = principal = interest = points = project_cost = profit = roi = break_even = buyer_cash = buyer_cash_due = None
+    purchase_closing = principal = interest = points = project_cost = profit = roi = break_even = buyer_cash = buyer_cash_due = contingency_basis = contingency_cost = None
     if buyer_price is not None:
         principal = buyer_price * loan_fraction
         interest = buyer_price * interest_per_dollar
@@ -245,12 +249,19 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
         buyer_cash_due = max(0, upfront - terms.buyer_earnest)
         buyer_cash = max(terms.buyer_earnest, upfront + repair + carry + interest)
         fixed_project = buyer_price + purchase_closing + repair + carry + interest + points + origination + resale_fixed
-        break_even = fixed_project / (1 - resale_rate)
+        break_even = (buyer_price + (fixed_project - buyer_price) * multiplier) / (1 - resale_rate * multiplier)
         if resale is not None:
-            project_cost = fixed_project + resale * resale_rate
+            contingency_basis = fixed_project - buyer_price + resale * resale_rate
+            contingency_cost = contingency_basis * terms.buyer_contingency_rate
+            buyer_cash = max(terms.buyer_earnest, upfront + repair + carry + interest + contingency_cost)
+            project_cost = fixed_project + resale * resale_rate + contingency_cost
             profit = resale - project_cost
             roi = finite_percent(profit, project_cost)
-    break_even_purchase = buyer_ceiling(resale, repair, fixed_costs, price_cost_rate, resale_rate, 0) if resale is not None else None
+        elif terms.buyer_contingency_rate > 0:
+            # Reserve includes resale-dependent costs. Do not expose an apparently
+            # complete peak cash estimate before resale value is known.
+            buyer_cash = None
+    break_even_purchase = buyer_ceiling(resale, repair * multiplier, fixed_costs * multiplier, price_cost_rate * multiplier, resale_rate * multiplier, 0) if resale is not None else None
     capacity_net = spread_capacity - terms.own_cost if spread_capacity is not None else None
     safe_max = min(asking, seller_max) if seller_max is not None else None
     negotiation = None
@@ -298,6 +309,10 @@ def solve_case(asking, case: UnderwritingCase, terms: UnderwritingTerms, repair,
         "break_even_buyer_price": break_even_purchase,
         "break_even_seller_price": seller_ceiling(maximum, terms.own_cost, 0, terms.assignment_fee) if maximum is not None else None,
         "buyer_project_cost": project_cost,
+        "buyer_contingency_rate": terms.buyer_contingency_rate,
+        "buyer_contingency_basis": contingency_basis,
+        "buyer_contingency_cost": contingency_cost,
+        "buyer_contingency_at_ceiling": (repair + fixed_costs + maximum * price_cost_rate + resale * resale_rate) * terms.buyer_contingency_rate if maximum is not None and resale is not None else None,
         "holding_months": months,
         "renovation_months": terms.renovation_months,
         "acquisition": {"buyer_purchase_closing": purchase_closing,

@@ -37,6 +37,12 @@ export default function WholesalePhotoEvidence({ propertyId, editable, applyEsti
   return <section className="facts-card wholesale-details" aria-label="Photo evidence and rehab estimate">
     <h2>Property photos &amp; visible rehab estimate</h2>
     <p>Private gallery: use your own property photos or photos you have permission to reuse. These are workspace uploads, not automatically sourced listing photos. The estimate combines visible repair scope and regional labor/material assumptions, not a physical inspection or contractor quote.</p>
+    {!loading && !error && summary && summary.analyzed_photo_count > 0 && <div className="facts-card">
+      <h3>Stored AI photo observations</h3>
+      <p>Visible condition: <strong>{summary.overall_visible_condition?.replaceAll("_", " ") || "unknown"}</strong> · {summary.analyzed_photo_count} analyzed photo{summary.analyzed_photo_count === 1 ? "" : "s"}</p>
+      <p className="scanner-muted">Only the submitted photos were examined. This is not the listing's condition claim or whole-property condition assessment; no new analysis runs when opening this page.</p>
+      {!!summary.major_observed_issues?.length && <details><summary>Visible issues from stored analysis</summary><ul>{summary.major_observed_issues.map((issue, index) => <li key={index}>{issue.description} — {issue.visible_evidence}</li>)}</ul></details>}
+    </div>}
     {loading ? <p role="status">Loading saved condition evidence…</p> : error ? <p role="alert" className="wholesale-warning">{error}</p> : !range || !summary ?
       <p>No completed photo analysis with a usable repair range. The existing screening or manually entered allowance remains in effect.</p> : <>
         <div className="wholesale-breakdown">

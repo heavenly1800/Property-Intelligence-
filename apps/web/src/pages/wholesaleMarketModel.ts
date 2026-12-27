@@ -3,7 +3,10 @@ import { minimumIncomeMatchPercent, preferredSellerPrice } from "./wholesaleAnal
 import { assessAcquisition, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
 import type { Exclusion } from "./wholesaleAcquisitionModel.ts";
 
+import { conditionPriority, matchesCondition, type ConditionFilter, type ReviewedConditionLookup } from "./wholesaleConditionModel.ts";
+
 export const marketSorts = {
+  condition: "Repairs first (listing or user review), then negotiation signals",
   ranked: "Risk-adjusted rank",
   motivation: "Seller negotiation signals (evidence only)",
   potential: "Conservative net at preferred negotiation terms",
@@ -40,6 +43,7 @@ export type MarketFilters = {
   eligibility?: string;
   verification?: string;
   anomaly?: string;
+  condition?: ConditionFilter;
 };
 
 export const defaultFilters: MarketFilters = { category: "", address: "", evidence: "", risk: "", sort: "ranked" };
@@ -58,6 +62,7 @@ export function evidenceQuality(row: Deal) {
 export function preferredNegotiationNet(row: Deal, band: ScenarioName): number | null {
   const strategy = row.strategy_analysis?.[band];
   if (strategy?.mode !== "listed_assignment") {
+    if (row.screened_net_exact && band in row.screened_net_exact) return row.screened_net_exact[band] ?? null;
     return band === "conservative" ? row.downside_net : band === "central" ? row.net_assignment_at_asking_proxy : row.upside_net;
   }
   const value = strategy.max_buyer_acquisition_price;
@@ -205,10 +210,11 @@ export function summarizeListedStrategy(rows: Deal[]) {
   return { conservative, central, both, total: rows.length };
 }
 
-export function selectOpportunities(rows: Deal[], filters: MarketFilters, exclusions: readonly Exclusion[] = defaultExclusions) {
+export function selectOpportunities(rows: Deal[], filters: MarketFilters, exclusions: readonly Exclusion[] = defaultExclusions, reviewed?: ReviewedConditionLookup) {
   const query = filters.address.trim().toLowerCase();
   const bands: ScenarioName[] = filters.strategyBand === "both" ? ["conservative", "central"] : [filters.strategyBand ?? "central"];
   const filtered = rows.filter(row =>
+    matchesCondition(row, filters.condition, reviewed?.(row)) &&
     (!query || row.address.toLowerCase().includes(query)) &&
     (!filters.category || row.category === filters.category) &&
     (!filters.evidence || evidenceQuality(row) === filters.evidence) &&
@@ -234,6 +240,8 @@ export function selectOpportunities(rows: Deal[], filters: MarketFilters, exclus
   const sort = filters.sort;
   return filtered.sort((a, b) => {
     if (sort === "address") return a.address.localeCompare(b.address, "en", { numeric: true, sensitivity: "base" });
+    if (sort === "condition") return conditionPriority(b, reviewed?.(b)) - conditionPriority(a, reviewed?.(a))
+      || compareNumber(sellerMotivation(a).score, sellerMotivation(b).score, true);
     if (sort === "motivation") return compareNumber(sellerMotivation(a).score, sellerMotivation(b).score, true)
       || compareNumber(preferredNegotiationNet(a, "conservative"), preferredNegotiationNet(b, "conservative"), true);
     if (sort === "potential") return compareNumber(preferredNegotiationNet(a, "conservative"), preferredNegotiationNet(b, "conservative"), true);

@@ -89,7 +89,7 @@ test("automatic scanner rehab is carried into the detail model, not replaced by 
 });
 
 test("matched detail opens at hypothetical negotiated floor and preserves original asking-price comparison", () => {
-  const inputs = scanAssumptions({ ...scannerDefaults, target_fee: 10_000 });
+  const inputs = scanAssumptions({ ...scannerDefaults, target_fee: 10_000, own_cost: 1500, buyer_contingency_rate: 0 });
   const engine = { mode: "listed_assignment", reference_asking_price: 120_000,
     max_buyer_acquisition_price: 97_000, max_seller_discount_pct: 25, wholesaler_expenses: 1_500,
     status: "Negotiation exceeding preferred discount limits" };
@@ -112,4 +112,18 @@ test("matched detail opens at hypothetical negotiated floor and preserves origin
   assert.equal(matchingNegotiationPrice(row, { ...inputs, target_fee: 12_000 }), null);
   assert.equal(matchingNegotiationPrice(row, { ...inputs, own_cost: 2_000 }), null);
   assert.equal(matchingNegotiationPrice(row, { ...inputs, strategy: { ...inputs.strategy, max_seller_discount_rate: .15 } }), null);
+});
+
+test("new screen defaults to a 10% reserve and zero optional wholesaler cost, historical missing reserve remains zero", () => {
+  const fresh = scanAssumptions(scannerDefaults);
+  assert.equal(fresh.buyer_contingency_rate, .1);
+  assert.equal(fresh.own_cost, 0);
+  const draft = initialDraft(first, fresh);
+  assert.equal(draft.terms.buyer_contingency_rate,.1);
+  assert.equal(draft.terms.own_cost,0);
+  const legacy = {...fresh, own_cost:1500};
+  delete legacy.buyer_contingency_rate;
+  const saved = initialDraft(first, legacy);
+  assert.equal(saved.terms.own_cost,1500);
+  assert.equal(saved.terms.buyer_contingency_rate,0);
 });

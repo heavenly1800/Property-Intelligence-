@@ -38,14 +38,15 @@ class ScanAssumptions(BaseModel):
     buy_rate: Annotated[float, Field(ge=0, le=1)] = .02
     resale_rate: Annotated[float, Field(ge=0, lt=1)] = .07
     investor_margin: Annotated[float, Field(ge=0, lt=1)] = .15
-    own_cost: Annotated[float, Field(ge=0, le=100_000_000)] = 1_500
+    own_cost: Annotated[float, Field(ge=0, le=100_000_000)] = 0
+    buyer_contingency_rate: Annotated[float, Field(ge=0, le=1)] = 0
     target_fee: Annotated[float, Field(ge=0, le=100_000_000)] = 10_000
     strategy: WholesaleStrategy | None = None
 
     @model_validator(mode="after")
     def check_rates(self):
-        if self.resale_rate + self.investor_margin >= 1:
-            raise ValueError("Resale costs plus investor profit must be below 100%.")
+        if self.resale_rate * (1 + self.buyer_contingency_rate) + self.investor_margin >= 1:
+            raise ValueError("Resale costs including contingency plus investor profit must be below 100%.")
         return self
 
 
