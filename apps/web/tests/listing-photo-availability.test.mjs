@@ -21,3 +21,11 @@ test('saved photo guidance distinguishes editable gallery from viewer',()=>{
  assert.ok(nodes(editor,'p').some(p=>String(p.props.children).includes('permission to reuse')));
  assert.ok(nodes(viewer,'p').some(p=>String(p.props.children).includes('shared with this workspace')));
 });
+test('compact result card has no fabricated images and retains its approved listing link',()=>{
+ const tree=render({row:{listing_search_url:'https://search.example/prop'},compact:true});
+ assert.equal(nodes(tree,'img').length,0);
+ assert.ok(tree.props.className.includes('listing-photo-compact'));
+ assert.equal(nodes(tree,'a')[0].props.href,'https://search.example/prop');
+ assert.match(nodes(tree,'a')[0].props.children,/Find photos/);
+ assert.match(nodes(tree,'strong')[0].props.children,/photos unavailable/);
+});

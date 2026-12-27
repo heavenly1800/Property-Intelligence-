@@ -1,0 +1,256 @@
+/*
+ * Professional Midnight — scoped to the signed-in shell and core acquisition
+ * views. Color and layout only; never substitutes sample listings, photos,
+ * calculations or controls. Other CRM/auth pages retain their existing theme.
+ */
+.pi-shell {
+  --pi-midnight: #111b23;
+  --pi-panel: #192630;
+  --pi-raised: #23333e;
+  --pi-field: #15212a;
+  --pi-border: #4b5e69;
+  --pi-divider: #354854;
+  --pi-text: #f2f0eb;
+  --pi-muted: #bec9d0;
+  --pi-teal: #9acfc5;
+  --pi-button: #347b74;
+  --pi-button-hover: #2a6862;
+  --pi-brass: #f1e2b7;
+  --pi-danger: #ffb6ae;
+  --pi-warning: #f4d39d;
+  --pi-focus: #a5e0d2;
+}
+
+/* Branded navigation and account controls on every authenticated route. */
+.pi-shell .pi-sidebar {
+  background: var(--pi-midnight);
+  color: var(--pi-muted);
+  border-right: 1px solid var(--pi-divider);
+}
+.pi-shell .pi-brand, .pi-shell .pi-brand strong { color: var(--pi-text); }
+.pi-shell .pi-brand small, .pi-shell .pi-nav-group > p, .pi-shell .pi-sidebar-footer { color: var(--pi-muted); }
+.pi-shell .pi-brand-icon { background: #29433f; border-color: #496b63; color: #c7e2d9; }
+.pi-shell .pi-nav-link { color: var(--pi-muted); }
+.pi-shell .pi-nav-link:hover { background: var(--pi-raised); color: var(--pi-text); }
+.pi-shell .pi-nav-link.active { background: #284944; border-color: #547b70; color: var(--pi-text); }
+.pi-shell .pi-nav-link.active svg { color: var(--pi-teal); }
+.pi-shell .pi-topbar { background: var(--pi-midnight); border-color: var(--pi-divider); color: var(--pi-text); color-scheme: dark; }
+.pi-shell .pi-topbar-title { color: var(--pi-muted); }
+.pi-shell .pi-topbar-controls :is(button,select) { background: var(--pi-panel); border-color: var(--pi-border); color: var(--pi-text); }
+.pi-shell .pi-role { color: var(--pi-teal); background: #284944; }
+.pi-shell .notification-panel { color: var(--pi-text); background: var(--pi-panel); border-color: var(--pi-border); }
+.pi-shell .notification-panel :is(h1,h2,h3,strong) { color: var(--pi-text); }
+.pi-shell .notification-panel a { color: var(--pi-teal); }
+.pi-shell .notification-panel .notice { background: var(--pi-raised); }
+.pi-shell :is(.pi-sidebar,.pi-topbar) :focus-visible { outline: 2px solid var(--pi-focus); outline-offset: 3px; }
+
+/* Scope the workspace color scheme. The normal CRM forms may still use native light surfaces. */
+.pi-shell .pi-main:has(.dashboard-hero),
+.pi-shell .pi-main:has(.wholesale-workspace),
+.pi-shell .pi-main:has(.professional-scanner) { background: var(--pi-midnight); }
+.pi-shell .pi-content:has(.dashboard-hero),
+.pi-shell .pi-content :is(.wholesale-workspace,.professional-scanner) {
+  --text: var(--pi-muted);
+  --text-h: var(--pi-text);
+  --bg: var(--pi-panel);
+  --border: var(--pi-border);
+  --accent: var(--pi-teal);
+  --accent-bg: #284944;
+  --shadow: 0 4px 18px #080e1460;
+  color: var(--pi-text);
+  background: var(--pi-midnight);
+  color-scheme: dark;
+  accent-color: var(--pi-teal);
+}
+.pi-shell .pi-content:has(.dashboard-hero) :is(h1,h2,h3),
+.pi-shell .pi-content :is(.wholesale-workspace,.professional-scanner) :is(h1,h2,h3,strong,legend) { color: var(--pi-text); }
+.pi-shell .pi-content:has(.dashboard-hero) a,
+.pi-shell .pi-content :is(.wholesale-workspace,.professional-scanner) a { color: var(--pi-teal); }
+.pi-shell .pi-content :is(.wholesale-workspace,.professional-scanner) :focus-visible,
+.pi-shell .pi-content:has(.dashboard-hero) :focus-visible { outline: 2px solid var(--pi-focus); outline-offset: 3px; }
+
+.pi-shell .dashboard-hero {
+  background: var(--pi-panel);
+  border: 1px solid var(--pi-border);
+  color: var(--pi-text);
+  border-radius: 16px;
+}
+.pi-shell .dashboard-hero::after { display: none; }
+.pi-shell :is(.dashboard-stat,.dashboard-error) { background: var(--pi-panel); border-color: var(--pi-border); color: var(--pi-text); box-shadow: none; }
+.pi-shell .dashboard-error { border-color: #ad7066; background: #342724; color: var(--pi-danger); }
+.pi-shell .dashboard-stat.attention { border-top-color: #d2aa72; }
+.pi-shell .dashboard-stat strong { color: var(--pi-brass); font-variant-numeric: tabular-nums; }
+.pi-shell :is(.dashboard-stat h3,.dashboard-section-heading span,.dashboard-note) { color: var(--pi-muted); }
+.pi-shell .dashboard-stage-list li { background: var(--pi-raised); color: var(--pi-text); border: 1px solid var(--pi-divider); }
+.pi-shell .dashboard-hero .pi-kicker { color: var(--pi-teal); }
+.pi-shell .dashboard-hero .pi-action { background: var(--pi-button); color: #fff; border-color: #67988e; min-height: 44px; }
+.pi-shell .dashboard-hero .pi-action.secondary { background: transparent; color: var(--pi-text); border-color: var(--pi-border); }
+
+.pi-shell .pi-content .wholesale-workspace {
+  --scanner-ink: var(--pi-text);
+  --scanner-accent: var(--pi-button);
+  --scanner-border: var(--pi-border);
+  --scanner-light: var(--pi-raised);
+  --scanner-muted: var(--pi-muted);
+}
+.pi-shell .pi-content .wholesale-workspace .workspace-header {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--pi-border);
+  border-radius: 0;
+  padding: 14px 0 20px;
+  margin: 4px 0 18px;
+}
+.pi-shell .pi-content .wholesale-workspace .workspace-header p { color: var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace .workspace-header h1 { font-size: clamp(1.65rem, 3vw, 2.35rem); letter-spacing: -.025em; color: var(--pi-text); }
+.pi-shell .pi-content .wholesale-workspace .scanner-kicker { color: var(--pi-teal); }
+.pi-shell .pi-content .wholesale-workspace :is(.command-card,.tabbed-workspace) { background: var(--pi-panel); border: 1px solid var(--pi-border); box-shadow: none; color: var(--pi-text); }
+.pi-shell .pi-content .wholesale-workspace .command-card h2 { color: var(--pi-text); }
+.pi-shell .pi-content .wholesale-workspace .decision-panel { background: var(--pi-panel); border-color: var(--pi-border); }
+.pi-shell .pi-content .wholesale-workspace .scanner-budget { background: var(--pi-panel); }
+.pi-shell .pi-content .wholesale-workspace .scanner-budget strong { color: var(--pi-brass); }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-muted,.property-meta,.eyebrow,.scanner-section-heading > span,.scanner-cache-freshness,.scanner-facts) { color: var(--pi-muted); }
+
+/* All input controls, including the latest optional budget/cached-market controls. */
+.pi-shell .pi-content .wholesale-workspace :is(.wholesale-field,label,small,.seller-price-slider,.seller-price-slider small) { color: var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) {
+  background: var(--pi-field);
+  color: var(--pi-text);
+  border: 1px solid var(--pi-border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.pi-shell .pi-content .wholesale-workspace :is(input,textarea)::placeholder { color: var(--pi-muted); opacity: .85; }
+.pi-shell .pi-content .wholesale-workspace :is(input,select,textarea):disabled { color: var(--pi-muted); opacity: .75; }
+.pi-shell .pi-content .wholesale-workspace :is(input[type=checkbox],input[type=radio],input[type=range]) { accent-color: var(--pi-teal); }
+.pi-shell .pi-content .wholesale-workspace .wholesale-field :is(input:not([type=checkbox],[type=radio]),select) { min-height: 44px; padding: 9px 11px; }
+.pi-shell .pi-content .wholesale-workspace .wholesale-details { border-color: var(--pi-divider); }
+.pi-shell .pi-content .wholesale-workspace :is(fieldset,.wholesale-save form) { border-color: var(--pi-border); }
+.pi-shell .pi-content .wholesale-workspace summary { color: var(--pi-teal); }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-primary,.wholesale-button,.decision-button) { min-height: 44px; border-radius: 8px; font-weight: 650; }
+.pi-shell .pi-content .wholesale-workspace .scanner-primary { background: var(--pi-button); color: #fff; border-color: #67988e; justify-content: center; }
+.pi-shell .pi-content .wholesale-workspace .scanner-primary:hover { background: var(--pi-button-hover); }
+.pi-shell .pi-content .wholesale-workspace .wholesale-button { background: var(--pi-field); color: var(--pi-text); border: 1px solid var(--pi-border); }
+.pi-shell .pi-content .wholesale-workspace .wholesale-button:hover { background: var(--pi-raised); }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-primary,.wholesale-button):disabled { opacity: .65; cursor: not-allowed; }
+.pi-shell .pi-content .wholesale-workspace [role=group][aria-label="Workspace display mode"] {
+  display: inline-flex;
+  width: fit-content;
+  flex-wrap: nowrap;
+  border: 1px solid var(--pi-border);
+  border-radius: 9px;
+  gap: 3px;
+  padding: 3px;
+  background: var(--pi-field);
+}
+.pi-shell .pi-content .wholesale-workspace [role=group][aria-label="Workspace display mode"] > span { font-size: .78rem; margin-inline: 7px 3px; color: var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace [role=group][aria-label="Workspace display mode"] button { min-height: 36px; padding: 6px 12px; font-size: .85rem; }
+.pi-shell .pi-content .wholesale-workspace .scanner-live { background: var(--pi-raised); color: var(--pi-text); border-color: var(--pi-border); }
+.pi-shell .pi-content .wholesale-workspace .scanner-allowance { background: var(--pi-divider); color: var(--pi-teal); }
+.pi-shell .pi-content .wholesale-workspace .scanner-allowance::-webkit-progress-bar { background: var(--pi-divider); }
+.pi-shell .pi-content .wholesale-workspace .scanner-allowance::-webkit-progress-value { background: #77b7ab; }
+.pi-shell .pi-content .wholesale-workspace .scanner-allowance::-moz-progress-bar { background: #77b7ab; }
+
+/* Cards follow the approved hierarchy: asking price → one main profit → other metrics. */
+.pi-shell .pi-content .wholesale-workspace .scanner-filter-grid { background: var(--pi-panel); border-color: var(--pi-border); }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-metrics > div,.scanner-card-metrics) { background: var(--pi-raised); border-color: var(--pi-divider); }
+.pi-shell .pi-content .wholesale-workspace .scanner-cards { gap: 16px; }
+.pi-shell .pi-content .wholesale-workspace .scanner-card {
+  background: var(--pi-panel);
+  border: 1px solid var(--pi-border);
+  border-radius: 14px;
+  padding: clamp(16px,2vw,22px);
+}
+.pi-shell .pi-content .wholesale-workspace .scanner-card h3 { font-size: 1.25rem; letter-spacing: -.025em; }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-asking-price,.scanner-price-line,.scanner-value-row) { border-color: var(--pi-border); padding-block: 10px; gap: 10px; }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-asking-price,.scanner-price-line,.scanner-value-row) strong { color: var(--pi-text); font-variant-numeric: tabular-nums; }
+.pi-shell .pi-content .wholesale-workspace .scanner-asking-price strong { font-size: 1.35rem; }
+.pi-shell .pi-content .wholesale-workspace .scanner-profit-summary {
+  background: var(--pi-raised);
+  border: 1px solid var(--pi-border);
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: none;
+}
+.pi-shell .pi-content .wholesale-workspace .scanner-profit-summary > strong { font-size: clamp(1.85rem,5vw,2.65rem); font-weight: 760; color: var(--pi-brass); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-profit-summary > span,.scanner-profit-summary > small,.scanner-price-line span,.scanner-value-row span,.scanner-asking-price span,.scanner-card-metrics dt) { color: var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-card-metrics dd,.scanner-metrics dd) { color: var(--pi-text); }
+.pi-shell .pi-content .wholesale-workspace .scanner-classification { color: #d7eee5; background: #2c4a45; border: 1px solid #52766d; }
+.pi-shell .pi-content .wholesale-workspace .scanner-classification.scanner-review { color: var(--pi-warning); background: #403524; border-color: #8c734e; }
+.pi-shell .pi-content .wholesale-workspace .listing-photo-availability { background: var(--pi-raised); color: var(--pi-muted); border-color: var(--pi-border); padding: 13px; }
+.pi-shell .pi-content .wholesale-workspace .listing-photo-icon { border-color: #71848e; }
+.pi-shell .pi-content .wholesale-workspace .scanner-card .scanner-card-actions { padding-top: 10px; border-top: 1px solid var(--pi-divider); }
+
+/* Analysis, stored photo evidence, seller guidance and saved-deal panels. */
+.pi-shell .pi-content .wholesale-workspace :is(.metric,.negotiation-hero,.negotiation-metric,.wholesaler-expense-box,.comparable-evidence-card,.wholesale-breakdown > section,.offer-range div) { background: var(--pi-raised); border-color: var(--pi-border); color: var(--pi-text); }
+.pi-shell .pi-content .wholesale-workspace .negotiation-metric-emphasized { background: #2b3b3e; border-color: #698b82; }
+.pi-shell .pi-content .wholesale-workspace :is(.negotiation-recommendation,.negotiation-metric-emphasized strong) { color: var(--pi-brass); }
+.pi-shell .pi-content .wholesale-workspace :is(.metric span,.negotiation-metric > span,.negotiation-metric > small,.negotiation-hero small,.deal-cost-breakdown dt,.comparable-evidence-card dt,.comparable-evidence-card summary span:last-child,.facts-card dt,.property-meta,.decision-description,.decision-evidence) { color: var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace :is(.facts-card dd,.metric strong,.decision-evidence span) { color: var(--pi-text); }
+.pi-shell .pi-content .wholesale-workspace :is(.facts-card dl div,.negotiation-ask,.property-meta span + span,.wholesale-table th,.wholesale-table td,.tab-list,.next-action) { border-color: var(--pi-divider); }
+.pi-shell .pi-content .wholesale-workspace :is(.wholesale-table table,.offer-calculator ul,.financing ul,.ai-summary p,.empty-workspace p) { color: var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace .wholesale-table thead { background: var(--pi-raised); }
+.pi-shell .pi-content .wholesale-workspace .media-empty { color: var(--pi-muted); border-color: var(--pi-border); background: var(--pi-raised); }
+.pi-shell .pi-content .wholesale-workspace :is(.media-actions button,.media-thumbnails button) { background: var(--pi-field); color: var(--pi-text); border-color: var(--pi-border); }
+.pi-shell .pi-content .wholesale-workspace .media-thumbnails button.active { border-color: var(--pi-teal); }
+.pi-shell .pi-content .wholesale-workspace :is(.score-badge,.stage-badge) { background: #284944; color: #d7eee5; }
+.pi-shell .pi-content .wholesale-workspace :is(.wholesale-warning,.decision-risk) { color: var(--pi-danger); }
+.pi-shell .pi-content .wholesale-workspace .scanner-error { background: #392824; color: var(--pi-danger); border: 1px solid #ad7066; }
+.pi-shell .pi-content .wholesale-workspace :is(.scanner-error,.wholesale-warning) strong { color: inherit; }
+.pi-shell .pi-content .wholesale-workspace .draft-success { color: #9cdec5; }
+
+@media (max-width: 760px) {
+  .pi-shell .pi-sidebar { border-right: 0; border-bottom: 1px solid var(--pi-divider); padding: 13px 12px 7px; }
+  .pi-shell .pi-sidebar nav { scrollbar-color: #718b97 var(--pi-midnight); }
+  .pi-shell .pi-nav-link { min-height: 44px; }
+  .pi-shell .pi-content-wide .acquisition-workspace { padding: 16px 12px 24px; }
+  .pi-shell .pi-content .wholesale-workspace .workspace-header { gap: 12px; padding: 8px 0 14px; margin-bottom: 12px; }
+  .pi-shell .pi-content .wholesale-workspace .workspace-header .scanner-card-actions { gap: 8px; }
+  .pi-shell .pi-content .wholesale-workspace .command-card { padding: 16px; }
+  .pi-shell .pi-content .wholesale-workspace .scanner-discovery-grid { gap: 12px; }
+  .pi-shell .pi-content .wholesale-workspace .scanner-search-controls { gap: 9px; }
+  .pi-shell .pi-content .wholesale-workspace .scanner-primary-assumptions { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .pi-shell .pi-content .wholesale-workspace .scanner-search-fields { gap: 8px; }
+  .pi-shell .pi-content .wholesale-workspace .scanner-card .scanner-card-actions > .scanner-primary { flex: 1 1 130px; }
+}
+@media(max-width: 390px) {
+  .pi-shell .pi-content .wholesale-workspace .scanner-primary-assumptions { grid-template-columns: minmax(0,1fr); }
+}
+@media(prefers-reduced-motion: reduce) {
+  .pi-shell .pi-content .wholesale-workspace * { scroll-behavior: auto; }
+}
+
+/* Nested technical surfaces retain contrast when opened in a dark workspace. */
+.pi-shell .pi-content .wholesale-workspace :is(.repair-totals,.strategy-recommendation,.strategy-card,.scenario-button,.comparable-tabs button) { background: var(--pi-raised); color: var(--pi-text); border-color: var(--pi-border); }
+.pi-shell .pi-content .wholesale-workspace :is(.scenario-button.active,.comparable-tabs button.active) { background: #284944; color: var(--pi-text); border-color: #698b82; }
+.pi-shell .pi-content .wholesale-workspace .underwriting-disclaimer { background: #403524; color: var(--pi-warning); border-color: #d2aa72; }
+.pi-shell .pi-content .wholesale-workspace .underwriting-disclaimer strong { color: inherit; }
+.pi-shell .pi-content .wholesale-workspace :is(.repair-cost-table th,.offer-range span,.offer-strategy,.offer-over-asking,.comparable-form label,.comparable-sort,.research-empty,.research-row small) { color: var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace :is(.repair-cost-table th,.repair-cost-table td,.seller-evidence details,.buyer-research-panel details,.research-row) { border-color: var(--pi-divider); }
+.pi-shell .pi-content .wholesale-workspace .repair-cost-table td.included { color: #9cdec5; }
+.pi-shell .pi-content .wholesale-workspace .repair-cost-table td.excluded { color: var(--pi-danger); }
+.pi-shell .pi-content .wholesale-workspace :is(.offer-range strong,.research-status-card strong) { color: var(--pi-brass); }
+
+/* Approved combined card: address and asking price first, large profit panel,
+   then the two rows of financial facts. Compact source placeholder remains linked. */
+.pi-shell .pi-content .wholesale-workspace .scanner-listing-top { display:grid; grid-template-columns:minmax(88px, .7fr) minmax(0,1.6fr); gap:12px; align-items:center; margin-block:12px; }
+.pi-shell .pi-content .wholesale-workspace .scanner-listing-identity { min-width:0; }
+.pi-shell .pi-content .wholesale-workspace .scanner-listing-top .listing-photo-compact { min-width:0; margin:0; padding:10px 7px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:5px; font-size:.77rem; border-style:solid; }
+.pi-shell .pi-content .wholesale-workspace .listing-photo-compact strong { font-size:.77rem; font-weight:500; color:var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace .listing-photo-compact a { font-size:.77rem; overflow-wrap:anywhere; }
+.pi-shell .pi-content .wholesale-workspace .listing-photo-compact .listing-photo-icon { border:0; width:30px; height:30px; flex:0 0 30px; }
+.pi-shell .pi-content .wholesale-workspace .scanner-listing-identity .scanner-asking-price { display:grid; gap:2px; padding:5px 0 0; border-top:1px solid var(--pi-divider); }
+.pi-shell .pi-content .wholesale-workspace .scanner-profit-summary .scanner-possible-profit { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; color:var(--pi-muted); }
+.pi-shell .pi-content .wholesale-workspace .scanner-value-row { grid-template-columns:repeat(2,minmax(0,1fr)); border-top:0; border-bottom:1px solid var(--pi-divider); }
+.pi-shell .pi-content .wholesale-workspace .scanner-value-row > div + div { border-left:1px solid var(--pi-divider); padding-left:10px; }
+.pi-shell .pi-content .wholesale-workspace .scanner-offer-row { margin-bottom:10px; }
+.pi-shell .pi-content .wholesale-workspace .scanner-compact-search { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.pi-shell .pi-content .wholesale-workspace .scanner-compact-search > label:nth-child(3) { grid-column:auto; }
+.pi-shell .pi-content .wholesale-workspace .scanner-location-pair { display:grid; grid-template-columns:minmax(0,1fr) minmax(48px,.48fr); gap:6px; }
+.pi-shell .pi-content .wholesale-workspace .scanner-search-controls { margin-top:12px; }
+@media (max-width:350px) {
+  .pi-shell .pi-content .wholesale-workspace .scanner-listing-top { grid-template-columns:1fr; }
+  .pi-shell .pi-content .wholesale-workspace .scanner-compact-search { grid-template-columns:minmax(0,1fr); }
+  .pi-shell .pi-content .wholesale-workspace .scanner-value-row { grid-template-columns:minmax(0,1fr); }
+  .pi-shell .pi-content .wholesale-workspace .scanner-value-row > div + div { border-left:0; padding-left:0; }
+}

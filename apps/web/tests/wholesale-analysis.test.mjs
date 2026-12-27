@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { matchPath } from "react-router-dom";
 import {
-  analysisPath, analysisPattern, initialDraft, initialMatchedDraft, matchingNegotiationPrice, negotiatedProfitEstimate, negotiationProfitWindow, withScenarioSellerPrice, preferredSellerPrice, restoreMarketValues, scanAssumptions, scannerDefaults,
+  analysisPath, analysisPattern, initialDraft, initialMatchedDraft, matchingNegotiationPrice, negotiatedProfitEstimate, negotiationProfitWindow, screeningBuyerProfitRange, withScenarioSellerPrice, preferredSellerPrice, restoreMarketValues, scanAssumptions, scannerDefaults,
   selectedComparables, selectedDeal, hypotheticalDraft, scenarioNames, optimizationShortfall, optimizationThreshold,
 } from "../src/pages/wholesaleAnalysisModel.ts";
 
@@ -130,6 +130,16 @@ test("profit window for $104,900 asking uses negotiated seller prices, not two v
   assert.equal(negotiationProfitWindow(104900, 25, 20000, 0, 87218, 99655), null);
   assert.equal(negotiationProfitWindow(104900, 25, 0, 0, null, 99655), null);
   assert.equal(negotiationProfitWindow(104900, 25, 0, NaN, 87218, 99655), null);
+});
+
+test("buyer profit range is missing without matched evidence; downside remains visible", () => {
+  const range = {buyer_price:99655,low:-4300,central:25000,high:38000};
+  const row = {...first,buyer_profit_range:range};
+  assert.deepEqual(screeningBuyerProfitRange(row,99655),range);
+  assert.equal(screeningBuyerProfitRange(row,99000),null);
+  assert.equal(screeningBuyerProfitRange(first),null);
+  assert.equal(screeningBuyerProfitRange({...row,buyer_profit_range:{...range,low:NaN}}),null);
+  assert.equal(screeningBuyerProfitRange({...row,buyer_profit_range:{...range,high:1000}}),null);
 });
 
 test("new screen defaults to a 10% reserve and zero optional wholesaler cost, historical missing reserve remains zero", () => {
