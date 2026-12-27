@@ -283,7 +283,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
             </details>
           </> : <p>Enter usable assumptions to calculate financial scenarios.</p>}
         </section>}
-        <BuyerResearchPanel city={market.city} state={market.state} propertyType={row.property_type} buyerPrice={central?.buyer_acquisition_price} />
+        <BuyerResearchPanel city={market.city} state={market.state} propertyType={row.property_type} buyerPrice={central?.buyer_acquisition_price} sqft={row.sqft} zipCode={row.zip_code} county={row.county} scanType={assumptions.property_type} />
         <SellerProposalWorkspace key={row.address} row={row} suggestedPrice={centralSeller} editable={editable} crmPropertyId={crmPropertyId} />
         <section className="command-card" aria-labelledby="wholesale-comps">
           <h2 id="wholesale-comps">Comparable sales</h2>

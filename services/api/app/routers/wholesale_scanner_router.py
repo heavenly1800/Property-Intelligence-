@@ -9,6 +9,7 @@ from app.infrastructure.database.wholesale_opportunity_repository import Wholesa
 from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES, SaveOpportunityInput, ScanInput, UpdateOpportunityInput
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
 from app.services.repair_cost_service import RepairCostService
+from app.services.investor_records import InvestorRecordInput, search_investor_records
 from app.services.wholesale_opportunity_service import freshness, get_opportunity, market_cache, market_requests, save_opportunity, update_opportunity
 from app.services.wholesale_underwriting_service import analyze_wholesale
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -150,6 +151,32 @@ def scan(data: ScanInput, request: Request):
         'valuation_type': 'research-only; no valuation or net income estimate' if data.property_type in RESEARCH_PROPERTY_TYPES else 'provisional market-value proxy; not verified ARV',
         'coverage': 'one Supabase cached page per endpoint'
     }
+
+
+@router.post('/investor-records')
+def investor_records(data: InvestorRecordInput, request: Request):
+    local_only(request)
+    ctx = require_permission("analysis.read")
+    if ctx.role == "viewer":
+        try:
+            if live_allowance(ctx.user_id) is None:
+                raise HTTPException(403, "Market analysis is not enabled for your account.")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503, "Personal search allowance unavailable") from None
+    else:
+        require_permission("analysis.manage")
+    try:
+        # Read the existing cache only; never call fetch(), reserve budget or
+        # run a new live search, even if the requested cache entry is missing.
+        entry = market_cache(data.city, data.state, property_type=data.property_type,
+                             include_payload=True, client=service_supabase).get("properties")
+    except Exception:
+        raise HTTPException(503, "Cached sale records unavailable. No live request was made.") from None
+    if not entry or not isinstance(entry.get("payload"), list):
+        raise HTTPException(409, "No cached sale records for this market and property type. Use an existing market search; this feature never calls RentCast live.")
+    return search_investor_records(entry["payload"], data, today=datetime.now(timezone.utc).date(), fetched=entry.get("fetched"))
 
 
 @router.get('/repair-catalog')
