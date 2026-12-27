@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
+import { ExaSourceResearch, useExaBudget } from "./ExaSourceResearch";
 import { conditionFilters, conditionLabel, listingRepresentationLabel, type ConditionFilter, type ReviewedCondition } from "./wholesaleConditionModel";
 import type { ReactNode } from "react";
 import { Link, useMatch } from "react-router-dom";
@@ -224,6 +225,7 @@ export default function WholesaleScanner() {
   const researchResult = isResearchPropertyType(result?.property_type ?? lastAssumptions.property_type);
   const [saleReviewPage, setSaleReviewPage] = useState(0);
   const [otherSalePageIndex, setOtherSalePageIndex] = useState(0);
+  const exa = useExaBudget(role === "owner", Boolean(result));
   const [strategyView, setStrategyView] = useState<"wholesale" | InvestmentStrategy>("wholesale");
   const [investmentInputs, setInvestmentInputs] = useState<Partial<Record<InvestmentStrategy, Record<string, InvestmentInputs>>>>({});
   const [busy, setBusy] = useState(false);
@@ -482,6 +484,9 @@ export default function WholesaleScanner() {
         {auctionExcluded.length > 0 && <details><summary>Excluded auction evidence ({auctionExcluded.length})</summary><ul>{auctionExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "Auction or bidding terms reported."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
         {!researchResult && pendingSaleTerms.length > 0 && <>
           <p role="status"><strong>{saleReviewQueue.priority.length} priority checks</strong> of {pendingSaleTerms.length} listings awaiting sale terms. These would pass the current financial and transaction screen <em>if</em> the cached advertised amount is confirmed as a genuine asking price.</p>
+          {saleReviewQueue.priority.length > 0 && role === "owner" && <p className="scanner-muted" role="status">
+            {exa.error || (exa.budget?.enabled ? `Independent source searches: ${exa.budget.remaining ?? 0} of ${exa.budget.cap} remaining this UTC month. Uses a separate allowance; no RentCast credits.` : exa.budget ? "Independent source research is not connected or enabled yet." : "Checking independent source allowance…")}
+          </p>}
           {saleReviewQueue.priority.length > 0 && <details open={matchingRows.length === 0}><summary>Priority sale-term checks ({saleReviewQueue.priority.length})</summary>
             <p className="scanner-muted">Research queue only. These are not eligible deals, verified prices, or offers. The hypothetical figures may be wrong if the amount is an auction bid, a stale price, or otherwise incomplete. Check the source before relying on them; confirmed auctions are excluded from this queue.</p>
             <ol start={reviewedSalePage.page * 12 + 1}>{reviewedSalePage.items.map(({row, screening}) => {
@@ -490,6 +495,7 @@ export default function WholesaleScanner() {
                 <small>Sale method unverified · Cached advertised amount {usd(row.asking_price)} (not verified asking price)</small><br/>
                 <small>Hypothetical conservative net {usd(screening.conservative)} · {screening.percent}% of target only if ordinary sale terms and assumptions are confirmed.</small>
                 {link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}
+                {role === "owner" && exa.budget?.enabled && <ExaSourceResearch key={JSON.stringify([organizationId, result.city, result.state, result.screened_at, row.property_id])} row={row} market={result} budget={exa.budget} onBudget={exa.setBudget} />}
               </li>;
             })}</ol>
             {reviewedSalePage.count > 1 && <nav className="scanner-pages"><button type="button" disabled={reviewedSalePage.page === 0} onClick={() => setSaleReviewPage(reviewedSalePage.page - 1)}>Previous</button><span>Page {reviewedSalePage.page + 1} of {reviewedSalePage.count}</span><button type="button" disabled={reviewedSalePage.page + 1 === reviewedSalePage.count} onClick={() => setSaleReviewPage(reviewedSalePage.page + 1)}>Next</button></nav>}
