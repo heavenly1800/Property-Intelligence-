@@ -23,9 +23,14 @@ DiligenceItem = Literal[
 ]
 
 
+ProviderPropertyType = Literal["Single Family", "Condo", "Townhouse", "Manufactured", "Multi-Family", "Apartment", "Land"]
+RESEARCH_PROPERTY_TYPES = frozenset({"Apartment", "Land"})
+
+
 class ScanAssumptions(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
+    property_type: ProviderPropertyType = "Single Family"
     max_price: Annotated[float, Field(gt=0, le=100_000_000)] = 200_000
     repair: Annotated[float, Field(ge=0, le=100_000_000)] = 35_000
     auto_repair: bool = False
