@@ -232,7 +232,7 @@ def address_auction_key(value):
     return " ".join(text.split())
 
 def auction_screen(listing, transactions, price_warnings, *, remarks="", price=None):
-    """Fail closed on unavailable sale terms; Standard is not explicit non-auction evidence."""
+    """Distinguish explicit evidence from a named-representative screening assumption."""
     key = address_auction_key(listing.get("formattedAddress"))
     combined = " ".join(_text(listing.get(field), 500) for field in ("addressLine1", "city", "state", "zipCode"))
     split_key = address_auction_key(combined)
@@ -264,8 +264,7 @@ def auction_screen(listing, transactions, price_warnings, *, remarks="", price=N
             pass
         return {"status": "unverified", "source": review["source"], "observation": "Independent sale-term review expired or the asking price changed."}
 
-    # Positive evidence must be specific to sale method. Absence of auction
-    # terminology, an agent name, or RentCast 'Standard' is not verification.
+    # Explicit non-auction evidence remains distinct from a provisional assumption.
     if listing.get("isAuction") is False or any(
         (item["kind"] == "auction" and item["certainty"] == "negated") or
         (item["kind"] == "traditional" and item["certainty"] in {"reported", "explicit"}
@@ -274,4 +273,19 @@ def auction_screen(listing, transactions, price_warnings, *, remarks="", price=N
     ):
         return {"status": "non_auction_reported", "source": "explicit listing terms",
                 "observation": "Source explicitly reports non-auction or traditional sale terms; verify current price and written contract."}
+    # Names are attributed listing metadata, not independent ownership or sale-method proof.
+    names = [
+        _text(listing[key].get("name")) for key in ("listingAgent", "listingOffice", "listingOwner")
+        if isinstance(listing.get(key), dict)
+    ] + [_text(listing.get("ownerName"))]
+    placeholder = re.compile(r"^(?:unknown|n/?a|none|null|not available|unavailable|agent|listing agent|owner|broker|brokerage|test|tbd|undisclosed|private|redacted)$", re.I)
+    suspicious_name = re.compile(r"\b(?:auction\w*|foreclos\w*|sheriff|tax sale|bidder|trustee sale)\b", re.I)
+    restrictive_kinds = {"auction", "foreclosure", "pre_foreclosure", "foreclosure_unspecified", "reo", "sheriff", "tax", "short_sale", "fractional", "non_assignable"}
+    blocked = any(item["kind"] in restrictive_kinds and item["certainty"] != "negated" for item in transactions)
+    blocked = blocked or bool(price_warnings) or bool(re.search(r"\b(?:foreclos\w*|bank[ -]owned|reo|short[ -]sale|trustee.?s? sale)\b", source_terms, re.I))
+    blocked = blocked or any(_match_context(remarks, match) != "negated" for match in re.finditer(r"\b(?:foreclos\w*|bank[ -]owned|reo|short[ -]sale|trustee.?s? sale)\b", remarks, re.I))
+    valid_names = [name for name in names if re.search(r"[^\W\d_]", name) and len(name) >= 3 and not placeholder.fullmatch(name)]
+    if valid_names and not blocked and not any(suspicious_name.search(name) for name in valid_names):
+        return {"status": "likely_non_auction", "source": "named listing contact",
+                "observation": "A named agent, brokerage or owner is supplied with no reported auction or foreclosure indicators. Assumed conventional for screening only; confirm current sale terms and full purchase price."}
     return {"status": "unverified", "source": None, "observation": "No explicit non-auction sale terms in the available listing data."}

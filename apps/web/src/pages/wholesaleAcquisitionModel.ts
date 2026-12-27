@@ -23,7 +23,7 @@ export const acquisitionViews: Record<AcquisitionView, string> = {
   all: "All screened listings",
 };
 
-export type AuctionScreen = { status: "auction" | "unverified" | "non_auction_reported"; source: string | null; observation: string; checked_on?: string; expires_on?: string };
+export type AuctionScreen = { status: "auction" | "unverified" | "non_auction_reported" | "likely_non_auction"; source: string | null; observation: string; checked_on?: string; expires_on?: string };
 export type AcquisitionEvidence = {
   auction_screen?: AuctionScreen;
   transactions: Array<{ kind: string; source: string; observation: string;
@@ -37,15 +37,26 @@ export type AcquisitionEvidence = {
   provider_listing_type?: string | null;
 };
 
-/** Fail closed for old snapshots and missing terms. An explicit provider flag
- * or specific source sale method is required; a generic Standard label is not proof. */
+/** Report explicit evidence separately from a provisional named-contact inference. */
 export function auctionStatus(row: { acquisition_evidence?: AcquisitionEvidence; listing_anomalies?: string[]; flags?: string }): AuctionScreen["status"] {
   const e = row.acquisition_evidence;
   if (e?.auction_screen?.status === "auction" || e?.transactions?.some(item =>
     ["auction", "sheriff", "tax"].includes(item.kind) && item.certainty !== "negated") ||
     /listing text: (?:auction|starting bid|minimum bid)/i.test([row.flags, ...(row.listing_anomalies ?? []), ...(e?.price_warnings ?? []).map(w => "listing text: " + w)].join("; "))) return "auction";
   if (e?.auction_screen?.expires_on && new Date().toISOString().slice(0,10) > e.auction_screen.expires_on) return "unverified";
-  return e?.auction_screen?.status === "non_auction_reported" ? "non_auction_reported" : "unverified";
+  if (e?.auction_screen?.status === "non_auction_reported") return "non_auction_reported";
+  const restricted = new Set(["auction","foreclosure","pre_foreclosure","foreclosure_unspecified","reo","sheriff","tax","short_sale","fractional","non_assignable"]);
+  if (e?.transactions?.some(item => restricted.has(item.kind) && item.certainty !== "negated") ||
+      e?.price_warnings?.length ||
+      /foreclos\w*|bank[ -]owned|\breo\b|short[ -]sale|trustee.?s? sale/i.test([e?.provider_listing_type, e?.listing_source, row.flags, ...(row.listing_anomalies ?? [])].join(" "))) return "unverified";
+  if (e?.auction_screen?.status === "likely_non_auction") return "likely_non_auction";
+  // A fresh cached scan must classify the raw listing; old snapshots remain unverified.
+  return "unverified";
+}
+
+export function isScreenableSale(row: Parameters<typeof auctionStatus>[0]) {
+  const status = auctionStatus(row);
+  return status === "non_auction_reported" || status === "likely_non_auction";
 }
 
 const kindNames: Record<string, string> = {
@@ -70,6 +81,7 @@ export const strategyStatuses = [
 
 export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = defaultExclusions) {
   const evidence = row.acquisition_evidence;
+  const assumedSale = auctionStatus(row) === "likely_non_auction";
   const positive = evidence?.transactions.filter(item => item.certainty === "reported" || item.certainty === "explicit") ?? [];
   const negatives = new Set(evidence?.transactions.filter(item => item.certainty === "negated").map(item => item.kind));
   const kinds = new Set(positive.map(item => item.kind));
@@ -107,6 +119,9 @@ export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = 
     if (priceRisk) reasons.push("Verify the full purchase price.");
     if (restrictive || uncertain || foreclosureReported || kinds.has("pre_foreclosure")) reasons.push("Verify sale type, current ownership and contract terms.");
     if (propertyTypeExcluded) reasons.push("Verify property type and strategy fit.");
+  } else if (assumedSale) {
+    eligibility = "Verification required";
+    reasons.push("Likely conventional sale based on a named listing contact. Confirm the full price, sale method and assignability.");
   } else if (!qualifyingTypes.has(type) ||
     (!kinds.has("traditional") && (!evidence?.remarks_available || Boolean(evidence.provider_listing_type)))) {
     eligibility = "Insufficient information";

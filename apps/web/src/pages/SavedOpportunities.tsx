@@ -19,7 +19,7 @@ function choices(values: string[]) {
 
 function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
   const status = auctionStatus({acquisition_evidence: row.listing_verification ?? undefined, listing_anomalies: row.listing_anomalies ?? undefined});
-  if (status !== "non_auction_reported") return <article className="command-card scanner-card">
+  if (status !== "non_auction_reported" && status !== "likely_non_auction") return <article className="command-card scanner-card">
     <h2>{row.property.address ?? "Address unavailable"}</h2>
     <p>{status === "auction" ? "Auction excluded" : "Held: non-auction terms unverified"} · Preserved historical record</p>
     <Link to={savedAnalysisPath(row.property_id)}>Review record status</Link>
@@ -37,6 +37,7 @@ function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
   return <article className="command-card scanner-card">
     <h2>{row.property.address ?? "Address unavailable"}</h2>
     <p>{savedMarket(row) || "Market unavailable"} · {savedStrategy(row)}</p>
+    {status === "likely_non_auction" && <p className="scanner-muted"><strong>Likely conventional sale (assumed).</strong> Confirm terms before making an offer.</p>}
     <p className="scanner-muted">{stage ? workflowStageLabels[stage as WorkflowStage] ?? stage : "Stage unavailable"}
       {" · Revision "}{row.version}{" · Updated "}<time dateTime={row.updated_at}>{new Date(row.updated_at).toLocaleString()}</time></p>
     <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}>

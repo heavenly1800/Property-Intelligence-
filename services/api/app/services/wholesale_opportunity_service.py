@@ -144,8 +144,8 @@ def save_opportunity(data, organization_id, actor):
     if not rows:
         raise HTTPException(409, "The property no longer qualifies for the selected market screen.")
     row = rows[0]
-    if row.get("acquisition_evidence", {}).get("auction_screen", {}).get("status") != "non_auction_reported":
-        raise HTTPException(422, "Sale terms must explicitly establish a non-auction listing before saving a new opportunity.")
+    if row.get("acquisition_evidence", {}).get("auction_screen", {}).get("status") not in {"non_auction_reported", "likely_non_auction"}:
+        raise HTTPException(422, "Sale terms must support a reported or likely conventional listing before saving a new opportunity.")
     facts = imported_facts(row, raw, data)
     if len(facts["address"]) > 500:
         raise HTTPException(422, "The cached listing address is too long to save.")
