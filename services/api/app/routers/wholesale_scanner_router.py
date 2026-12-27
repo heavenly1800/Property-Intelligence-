@@ -12,7 +12,7 @@ from app.services.repair_cost_service import RepairCostService
 from app.services.wholesale_screening_rehab import catalog_revision, load_screening_catalog
 from app.services.investor_records import InvestorRecordInput, search_investor_records
 from app.services.wholesale_exa_sources import ExaSourceInput, budget_status as exa_budget_status, find_sources as exa_find_sources
-from app.services.wholesale_opportunity_service import freshness, get_opportunity, market_cache, market_requests, save_opportunity, update_opportunity
+from app.services.wholesale_opportunity_service import freshness, get_opportunity, list_opportunity_summaries, market_cache, market_requests, save_opportunity, update_opportunity
 from app.services.wholesale_underwriting_service import analyze_wholesale
 from app.services.wholesale_cache_inventory import cache_inventory, cached_market
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -278,7 +278,7 @@ def save_to_crm(data: SaveOpportunityInput, request: Request):
 def saved_opportunities(request: Request):
     local_only(request)
     ctx = require_permission("crm.read")
-    return WholesaleOpportunityRepository.list_summaries(ctx.organization_id)
+    return list_opportunity_summaries(ctx.organization_id)
 
 
 @router.get('/opportunities/{property_id}')
