@@ -5,6 +5,7 @@ export type Budget = { reserved: number; cap: number; remaining: number; live_en
 export type Deal = {
   strategy_analysis?: Partial<Record<ScenarioName, StrategyAnalysis>>;
   acquisition_evidence?: AcquisitionEvidence;
+  listing_condition_evidence?: { status: "repair" | "renovated" | "mixed" | "unknown"; claims: {kind: "repair" | "renovated"; source: string; observation: string}[]; basis: "listing_claims_only" };
   downside_target_met?: boolean;
   optimization?: Optimization;
   property_id?: string;
@@ -21,6 +22,7 @@ export type Deal = {
   lot_size?: number | null;
   days_on_market?: number | null;
   listing_source_url?: string | null;
+  listing_representation?: { status: "owner_listed" | "agent_represented" | "unknown"; basis: string };
   listing_contacts?: Array<{ role: string; name: string | null; phone: string | null; email: string | null }>;
   listing_last_seen_at?: string | null;
   listing_reference?: ListingReference;
@@ -33,11 +35,13 @@ export type Deal = {
   market_value_high?: number | null;
   net_assignment_at_asking_proxy: number | null;
   downside_net: number | null;
+  screened_net_exact?: Partial<Record<ScenarioName, number | null>> | null;
   downside_max_seller_offer?: number | null;
   downside_required_seller_discount_pct?: number | null;
   upside_net: number | null;
   buyer_purchase_closing_estimate: number | null;
   buyer_resale_cost_estimate: number | null;
+  buyer_contingency_estimate?: number | null;
   max_seller_offer_for_target_fee: number | null;
   required_seller_discount_dollars: number | null;
   required_seller_discount_pct?: number | null;
@@ -86,7 +90,7 @@ export type ResearchListing = {
 export type ScannerAssumptions = {
   property_type?: ProviderPropertyType;
   max_price: number; repair: number; auto_repair?: boolean; holding: number; buy_rate: number;
-  resale_rate: number; investor_margin: number; own_cost: number; target_fee: number;
+  resale_rate: number; investor_margin: number; own_cost: number; target_fee: number; buyer_contingency_rate?: number;
   strategy?: WholesaleStrategy | null;
 };
 
@@ -127,13 +131,13 @@ export type ScanResult = {
 
 export const scannerDefaults: ScannerAssumptions = {
   max_price: 200000, repair: 35000, auto_repair: true, holding: 12000, buy_rate: 2, resale_rate: 7,
-  investor_margin: 15, own_cost: 1500, target_fee: 0,
+  investor_margin: 15, own_cost: 0, target_fee: 0, buyer_contingency_rate: 10,
   strategy: listedStrategyDefaults,
 };
 
 export function scanAssumptions(inputs: ScannerAssumptions): ScannerAssumptions {
   return { ...inputs, buy_rate: inputs.buy_rate / 100, resale_rate: inputs.resale_rate / 100,
-    investor_margin: inputs.investor_margin / 100 };
+    investor_margin: inputs.investor_margin / 100, buyer_contingency_rate: (inputs.buyer_contingency_rate ?? 0) / 100 };
 }
 
 export const scannerPath = "/wholesale-scanner";
@@ -199,6 +203,7 @@ export type Terms = {
   investor_margin: number;
   minimum_investor_profit: number;
   own_cost: number;
+  buyer_contingency_rate?: number;
   target_fee: number;
   assignment_fee: number | null;
   wholesaler_earnest: number;
@@ -243,7 +248,7 @@ export type UnderwritingDraft = {
   listing_reference?: ListingReference | null;
 };
 
-export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[]; research?: ResearchDraft };
+export type WorkspaceNotes = { draft?: UnderwritingDraft; checked?: string[]; research?: ResearchDraft; reviewedCondition?: "repair" | "renovated" | "unknown" };
 
 export type SaveOutcome = { property_id: string; created: boolean; has_analysis: boolean; submittedDraft?: UnderwritingDraft };
 
@@ -281,6 +286,9 @@ export type UnderwritingOutcome = {
   break_even_buyer_price: number | null;
   break_even_seller_price: number | null;
   buyer_project_cost: number | null;
+  buyer_contingency_rate?: number;
+  buyer_contingency_basis?: number | null;
+  buyer_contingency_cost?: number | null;
   holding_months: number;
   rehab_cost: number;
   rehab_basis: string;
@@ -380,7 +388,7 @@ export function initialDraft(row: Deal, inputs: ScannerAssumptions): Underwritin
     terms: {
       mode: "simple", holding_months: 6, renovation_months: 3,
       buy_rate: inputs.buy_rate, bundled_resale_rate: inputs.resale_rate, investor_margin: inputs.investor_margin,
-      bundled_holding: inputs.holding, own_cost: inputs.own_cost, target_fee: inputs.target_fee,
+      bundled_holding: inputs.holding, own_cost: inputs.own_cost, target_fee: inputs.target_fee, buyer_contingency_rate: inputs.buyer_contingency_rate ?? 0,
       assignment_fee: null, wholesaler_earnest: 0, buyer_earnest: 0, minimum_investor_profit: 0,
       purchase_closing_fixed: 0, monthly_taxes: 0, monthly_insurance: 0, monthly_utilities: 0, monthly_other: 0,
       loan_fraction: 0, annual_interest_rate: 0, points_rate: 0, origination_fee: 0,

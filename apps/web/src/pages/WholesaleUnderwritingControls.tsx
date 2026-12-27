@@ -25,7 +25,8 @@ const simpleFields = [
 const commonFields = [
   ["buy_rate", "Buyer purchase closing (%)"],
   ["investor_margin", "Investor profit target (% of resale)"],
-  ["own_cost", "Wholesaler transaction expenses ($)"],
+  ["own_cost", "Optional estimated wholesaler out-of-pocket cost ($)"],
+  ["buyer_contingency_rate", "Buyer contingency reserve (% of non-purchase costs)"],
   ["target_fee", "Desired net wholesale income ($)"],
 ] as const;
 const otherFields = [
@@ -52,7 +53,7 @@ const detailedSections = {
 } as const;
 const rates = new Set<keyof Terms>([
   "buy_rate", "bundled_resale_rate", "investor_margin", "loan_fraction", "annual_interest_rate",
-  "points_rate", "resale_closing_rate", "commission_rate",
+  "points_rate", "resale_closing_rate", "commission_rate", "buyer_contingency_rate",
 ]);
 
 export function UnderwritingControls({ draft, setDraft, restore }: {
@@ -73,7 +74,7 @@ export function UnderwritingControls({ draft, setDraft, restore }: {
   function term(field: Exclude<keyof Terms, "mode">, label: string) {
     const isRate = rates.has(field);
     const months = field === "holding_months" || field === "renovation_months";
-    const value = draft.terms[field];
+    const value = draft.terms[field] ?? (field === "assignment_fee" ? null : 0);
     return <NumberField key={field} label={label} min={months ? 1 : 0}
       max={isRate ? 100 : months ? 120 : undefined} step={months ? 1 : "any"}
       value={isRate && value !== null ? Number((value * 100).toFixed(6)) : value}
@@ -111,6 +112,7 @@ export function UnderwritingControls({ draft, setDraft, restore }: {
     {scenarioNames.some(name => draft.scenarios[name].valuation_basis === "manual_assumption") &&
       <button className="wholesale-button" type="button" onClick={restore}>Restore scanner values</button>}
     <div className="wholesale-fields">{commonFields.map(([field, label]) => term(field, label))}</div>
+    <p>Buyer contingency reserves cover modeled non-purchase buyer project costs, including repairs, holding, financing, closing and resale costs. The reserve is deducted once, not a verified cost. If the repair allowance already includes a repair contingency, this project reserve is additional. Wholesaler expenses are optional estimates: enter only anticipated out-of-pocket costs.</p>
     <details className="wholesale-details">
       <summary>Advanced expenses, deposits, and financing</summary>
       <label className="wholesale-field"><span>Expense mode</span>
