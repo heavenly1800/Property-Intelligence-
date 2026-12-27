@@ -360,6 +360,7 @@ def research_inventory(listings, a):
             "listing_search_url": "https://www.google.com/search?" + urlencode({"q": address + " real estate listing"}),
             "listing_last_seen_at": listing_date(listing.get("lastSeenDate")),
             "research_only": True,
+            "acquisition_evidence": listing_evidence(listing, price=price, market_value=None, days_on_market=None)[0],
         })
     return sorted(rows, key=lambda row: (row["asking_price"], address_key(row["address"])))
 

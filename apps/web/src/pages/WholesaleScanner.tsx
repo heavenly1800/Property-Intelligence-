@@ -14,13 +14,13 @@ import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
 import { OptimizationDetails } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
-import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, eligibilityOptions, exclusionOptions,
+import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, auctionStatus, eligibilityOptions, exclusionOptions,
   negotiationWithinPreference, strategyStatuses } from "./wholesaleAcquisitionModel";
 import type { AcquisitionView, Exclusion } from "./wholesaleAcquisitionModel";
 import {
   analysisPath, analysisPattern, canManageAcquisition, percent, savedAnalysisPattern, scannerPath,
   optimizationMoney, optimizationShortfall, optimizationThreshold, preferredSellerPrice,
-  isResearchPropertyType, providerPropertyTypes, scanAssumptions, selectedComparables, selectedDeal, usd,
+  isResearchPropertyType, providerPropertyTypes, safeListingLink, scanAssumptions, selectedComparables, selectedDeal, usd,
 } from "./wholesaleAnalysisModel";
 import type { Budget, Deal, ProviderPropertyType, SaveOutcome, ScannerAssumptions, ScanResult } from "./wholesaleAnalysisModel";
 import {
@@ -199,6 +199,7 @@ function OpportunityCard({ row, result, exclusions, match, technical, children, 
         {comp.valuation_weight != null && <> · {percent(comp.valuation_weight * 100)} weight</>}
       </p>)}
     </details>
+    <p className="scanner-muted">Non-auction sale method: {row.acquisition_evidence?.auction_screen?.observation ?? "Source reported."}{row.acquisition_evidence?.auction_screen?.checked_on && <> · Reviewed {row.acquisition_evidence.auction_screen.checked_on}</>}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> · <a href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!} target="_blank" rel="noreferrer">Sale terms source</a></>}</p>
     <div className="scanner-card-actions">{children}</div>
   </article>;
 }
@@ -220,6 +221,7 @@ export default function WholesaleScanner() {
   }
   const researchMode = isResearchPropertyType(inputs.property_type);
   const researchResult = isResearchPropertyType(result?.property_type ?? lastAssumptions.property_type);
+  const [saleReviewPage, setSaleReviewPage] = useState(0);
   const [strategyView, setStrategyView] = useState<"wholesale" | InvestmentStrategy>("wholesale");
   const [investmentInputs, setInvestmentInputs] = useState<Partial<Record<InvestmentStrategy, Record<string, InvestmentInputs>>>>({});
   const [busy, setBusy] = useState(false);
@@ -271,6 +273,7 @@ export default function WholesaleScanner() {
         city: city.trim(), state: state.toUpperCase(), allow_live: liveMode, ...assumptions,
       });
       setInvestmentInputs({});
+      setSaleReviewPage(0);
       setMarket(current => ({
         ...current, result: response, budget: response.budget, page: 0,
         workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
@@ -318,6 +321,10 @@ export default function WholesaleScanner() {
       <h1>Market snapshot unavailable</h1><p>Open a property from a market search in this tab.</p>
       <Link to={scannerPath}>Return to market scanner</Link>
     </main>;
+    if (auctionStatus(row) !== "non_auction_reported") return <main className="acquisition-workspace">
+      <h1>Listing not eligible for analysis</h1><p>{auctionStatus(row) === "auction" ? "Auction or bid-based listing excluded." : "Non-auction sale terms have not been established."}</p>
+      <Link to={scannerPath}>Return to market scanner</Link>
+    </main>;
     const id = row.property_id;
     return <WholesalePropertyAnalysis key={id} row={row} market={result} actions={saveAction(row, result)} exclusions={exclusions}
       assumptions={lastAssumptions} comps={selectedComparables(result, row)} notes={workspaces[id]}
@@ -329,6 +336,11 @@ export default function WholesaleScanner() {
   const matchScreen = screenFinancialMatches(result?.rows ?? [], minimumPrice,
     Math.min(inputs.max_price, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
   const matchingRows = matchScreen.rows;
+  const marketListings = researchResult ? (result?.research_rows ?? []) : (result?.rows ?? []);
+  const auctionExcluded = marketListings.filter(row => auctionStatus(row) === "auction");
+  const pendingSaleTerms = marketListings.filter(row => auctionStatus(row) === "unverified");
+  const verifiedResearch = (result?.research_rows ?? []).filter(row => auctionStatus(row) === "non_auction_reported");
+  const reviewedSalePage = resultPage(pendingSaleTerms, saleReviewPage, 12);
   const scoped = acquisitionResults(matchingRows, minimumPrice, inputs.max_price, exclusions, acquisitionView);
   const counts = acquisitionCounts(matchingRows, minimumPrice, inputs.max_price, exclusions);
   const reviewedCondition = (row: Deal) => row.property_id ? workspaces[row.property_id]?.reviewedCondition : undefined;
@@ -384,7 +396,7 @@ export default function WholesaleScanner() {
           <p className="scanner-muted">One selected property type per scan. Office, retail, industrial and mixed-use listings are not available from RentCast; use authorized manual intake for those assets.</p>
           {researchMode && <p className="scanner-muted">Research-only discovery: pricing, source and parcel or building facts; no residential repair, inferred resale value, net income or financial rankings. Verify zoning, access, utilities or rental income and operating expenses independently.</p>}
           {!researchMode && <>
-          <p className="scanner-muted">In Wholesaling, only positive-profit opportunities with at least a 50% match are shown. If a target is set, the match is the percentage of target net income reached in the conservative modeled scenario (up to 100%). Price bounds and prohibited transactions must pass. Blank target means any positive projected net can qualify; a match is not a probability of success.</p>
+          <p className="scanner-muted">In Wholesaling, only positive-profit opportunities with at least a 50% match are shown. If a target is set, the match is the percentage of target net income reached in the conservative modeled scenario (up to 100%). Auction listings are always excluded; missing non-auction terms are held separately. Price bounds and prohibited transactions must pass. Blank target means any positive projected net can qualify; a match is not a probability of success.</p>
           <details className="wholesale-details"><summary>Rehabilitation budget · {inputs.auto_repair ? "Automatic screening" : "Manual override"}</summary>
             <label><input type="checkbox" checked={Boolean(inputs.auto_repair)} disabled={busy}
               onChange={event => { const auto_repair = event.target.checked; setMarket(current => ({ ...current, inputs: { ...current.inputs, auto_repair } })); }} /> Estimate for each property automatically</label>
@@ -397,9 +409,9 @@ export default function WholesaleScanner() {
           <StrategyControls value={inputs.strategy} disabled={busy} onChange={strategy =>
             setMarket(current => ({ ...current, inputs: { ...current.inputs, strategy } }))} />
           <details className="wholesale-details"><summary>Wholesale eligibility preferences</summary>
-            <p>Exclude these types from recommendations. Removing a preference sends flagged listings to verification. Explicit assignment restrictions stay incompatible.</p>
+            <p>Exclude these types from recommendations. Removing a preference sends flagged listings to verification. Auction and explicit assignment restrictions are always incompatible.</p>
             <div className="wholesale-fields">{(Object.entries(exclusionOptions) as [Exclusion, string][]).map(([key, label]) =>
-              <label key={key}><input type="checkbox" checked={exclusions.includes(key)} onChange={event => {
+              <label key={key}><input type="checkbox" checked={key === "auction" || exclusions.includes(key)} disabled={key === "auction"} onChange={event => {
                 const checked = event.target.checked;
                 setMarket(current => ({ ...current, page: 0, exclusions: checked
                   ? [...current.exclusions, key] : current.exclusions.filter(value => value !== key) }));
@@ -452,12 +464,23 @@ export default function WholesaleScanner() {
     </div>
 
     {result ? <>
-      <MarketSummary result={result} budget={budget} technical={technicalView} />
+      <MarketSummary result={{...result, rows: result.rows.filter(row => auctionStatus(row) === "non_auction_reported"), research_rows: verifiedResearch, screened: result.rows.filter(row => auctionStatus(row) === "non_auction_reported").length}} budget={budget} technical={technicalView} />
+      <section className="command-card" aria-label="Auction eligibility">
+        <strong>Auction eligibility check</strong>
+        <p>{auctionExcluded.length} auction or suspected bid listings excluded · {pendingSaleTerms.length} held for missing non-auction evidence.</p>
+        <p className="scanner-muted">Only listings with explicit non-auction sale-method evidence or a recent source-linked review can enter the results. A generic Standard label or blank remarks is not proof. The source's reported sale method is not a guarantee of current written terms.</p>
+        {auctionExcluded.length > 0 && <details><summary>Excluded auction evidence ({auctionExcluded.length})</summary><ul>{auctionExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "Auction or bidding terms reported."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
+        {pendingSaleTerms.length > 0 && <details><summary>Sale terms awaiting verification ({pendingSaleTerms.length})</summary>
+          <p>These are not eligible deals and their cached advertised amounts are not used as verified asking prices. Review the current listing terms via the source links; missing data cannot be cleared by changing financial or eligibility filters.</p>
+          <ul>{reviewedSalePage.items.map(row => {const link = safeListingLink(row.acquisition_evidence?.auction_screen?.source) ?? safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url); return <li key={row.property_id ?? row.address}>{row.address}{row.acquisition_evidence?.auction_screen?.source && <small> · {row.acquisition_evidence.auction_screen.observation}</small>}{link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}</li>;})}</ul>
+          {reviewedSalePage.count > 1 && <nav className="scanner-pages"><button type="button" disabled={reviewedSalePage.page === 0} onClick={() => setSaleReviewPage(reviewedSalePage.page - 1)}>Previous</button><span>Page {reviewedSalePage.page + 1} of {reviewedSalePage.count}</span><button type="button" disabled={reviewedSalePage.page + 1 === reviewedSalePage.count} onClick={() => setSaleReviewPage(reviewedSalePage.page + 1)}>Next</button></nav>}
+        </details>}
+      </section>
       {!researchResult && <div className="command-card"><label className="wholesale-field"><span>Investment strategy</span><select value={strategyView} onChange={event => setStrategyView(event.target.value as "wholesale" | InvestmentStrategy)}><option value="wholesale">Wholesaling</option>{Object.entries(investmentStrategies).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>}
       {researchResult ? <section className="scanner-results" aria-labelledby="research-results">
         <div className="scanner-section-heading"><h2 id="research-results">Research inventory (unscored)</h2></div>
         <p>These listings have not been evaluated for profitability. The available data does not establish land development potential or apartment income and operating expenses. No house-repair or resale assumptions are applied.</p>
-        <div className="scanner-cards">{(result.research_rows ?? []).filter(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price).map(row => {
+        <div className="scanner-cards">{verifiedResearch.filter(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price).map(row => {
           return <article className="command-card" key={row.property_id}>
             <p className="scanner-kicker">{row.property_type} · Research only</p><h3>{row.address}</h3>
             <p>Asking {usd(row.asking_price)} · {row.days_on_market ?? "Unknown"} days on market</p>
@@ -466,9 +489,9 @@ export default function WholesaleScanner() {
             <ListingPhotoAvailability row={row} />
           </article>;
         })}</div>
-        {!(result.research_rows ?? []).some(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price) && <EmptyState message="No research listings fit these price bounds in the cached snapshot." />}
+        {!verifiedResearch.some(row => row.asking_price >= minimumPrice && row.asking_price <= inputs.max_price) && <EmptyState message="No research listings fit these price bounds in the cached snapshot." />}
       </section> : strategyView !== "wholesale" ? <InvestmentStrategyWorkspace
-        key={JSON.stringify([strategyView, result.city, result.state, result.screened_at])} rows={result.rows} mode={strategyView}
+        key={JSON.stringify([strategyView, result.city, result.state, result.screened_at])} rows={result.rows.filter(row => auctionStatus(row) === "non_auction_reported")} mode={strategyView}
         assumptions={lastAssumptions} minimum={minimumPrice} maximum={inputs.max_price} technical={technicalView}
         inputs={investmentInputs[strategyView] ?? {}}
         onApply={(key, values) => setInvestmentInputs(current => ({ ...current, [strategyView]: { ...current[strategyView], [key]: values } }))} />
@@ -477,7 +500,7 @@ export default function WholesaleScanner() {
         <div className="command-card" aria-label="Match criteria">
           <strong>{matchingRows.length} of {result.rows.length} screened listings match at least {minimumMatchPercent}%</strong>
           <p className="scanner-muted">{lastAssumptions.target_fee > 0 ? `Income target for this search: ${usd(lastAssumptions.target_fee)}; minimum qualifying conservative net: ${usd(lastAssumptions.target_fee * minimumMatchPercent / 100)}.` : "No target set for this search: any positive conservative and central net can qualify. All passing rows have 100% financial fit."} Results are conditional on the modeled assumptions and not verified earnings. Search again after changing underwriting inputs.</p>
-          <p className="scanner-muted">Excluded: {matchScreen.rejected.price} price bounds · {matchScreen.rejected.terms} transaction/price restrictions · {matchScreen.rejected.evidence} insufficient financial evidence · {matchScreen.rejected.nonPositive} non-positive projected net · {matchScreen.rejected.belowTarget} below {minimumMatchPercent}% of target.</p>
+          <p className="scanner-muted">Excluded: {matchScreen.rejected.price} price bounds · {matchScreen.rejected.auction} auction/bid listings · {matchScreen.rejected.unverifiedSale} unverified sale methods · {matchScreen.rejected.terms} transaction/price restrictions · {matchScreen.rejected.evidence} insufficient financial evidence · {matchScreen.rejected.nonPositive} non-positive projected net · {matchScreen.rejected.belowTarget} below {minimumMatchPercent}% of target.</p>
         </div>
         <div className="scanner-filter-grid">
           <label className="wholesale-field"><span>Listing condition</span><select value={filters.condition ?? "all"} onChange={event => filter("condition", event.target.value as ConditionFilter)}>
@@ -555,7 +578,7 @@ export default function WholesaleScanner() {
         </div>
         </details>
 
-        {!matchingRows.length && <EmptyState message="No qualifying opportunities in this market snapshot. Try a different market or review your search assumptions." />}
+        {!matchingRows.length && <EmptyState message="No eligible matching opportunities. Listings without explicit non-auction evidence are held above, regardless of financial fit." />}
         {matchingRows.length > 0 && !visible.length && <div className="command-card scanner-empty">
           <EmptyState message="No opportunities match these filters." />
           {acquisitionView === "recommended" && counts.recommended === 0 && <>

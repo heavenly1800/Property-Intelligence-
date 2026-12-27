@@ -5,6 +5,7 @@ import { api, ApiError } from "../lib/api";
 import { workflowStageLabels } from "../types/property";
 import type { WorkflowStage } from "../types/property";
 import { crmPropertyPath, savedAnalysisPath, scannerPath, usd } from "./wholesaleAnalysisModel";
+import { auctionStatus } from "./wholesaleAcquisitionModel";
 import { filterSaved, savedMarket, savedStrategy } from "./savedOpportunitiesModel";
 import type { SavedOpportunitySummary } from "./savedOpportunitiesModel";
 import "./WholesaleScanner.css";
@@ -17,6 +18,12 @@ function choices(values: string[]) {
 }
 
 function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
+  const status = auctionStatus({acquisition_evidence: row.listing_verification ?? undefined, listing_anomalies: row.listing_anomalies ?? undefined});
+  if (status !== "non_auction_reported") return <article className="command-card scanner-card">
+    <h2>{row.property.address ?? "Address unavailable"}</h2>
+    <p>{status === "auction" ? "Auction excluded" : "Held: non-auction terms unverified"} · Preserved historical record</p>
+    <Link to={savedAnalysisPath(row.property_id)}>Review record status</Link>
+  </article>;
   const stage = row.property.workflow_stage;
   const warnings = new Set([
     ...(row.listing_anomalies ?? []), ...(row.listing_verification?.price_warnings ?? []),

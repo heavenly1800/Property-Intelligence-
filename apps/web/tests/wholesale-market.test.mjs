@@ -5,7 +5,7 @@ import { canManageAcquisition, crmPropertyPath, safeListingLink, savedAnalysisPa
 import { defaultFilters, preferredNegotiationNet, rankByMatch, screenFinancialMatches, resultPage, resultState, selectOpportunities, sellerMotivation, summarizeMarket } from "../src/pages/wholesaleMarketModel.ts";
 
 const deals = [
-  { property_id: "a", address: "22 Main St", category: "Meets target provisionally", asking_price: 108000,
+  { property_id: "a", acquisition_evidence: { auction_screen: {status:"non_auction_reported",source:"fixture",observation:"Explicit non-auction"}, transactions: [], price_warnings: [], indicators: [] }, address: "22 Main St", category: "Meets target provisionally", asking_price: 108000,
     market_value_proxy: 210000, downside_net: 14000, net_assignment_at_asking_proxy: 22000,
     comparable_evidence_score: 90, comparable_evidence_quality: "strong", required_seller_discount_pct: 0,
     days_on_market: 30, flags: "" },
@@ -157,7 +157,7 @@ test("strict match screening shows only positive conservative and central net, a
   const unknown = { ...good, property_id: "unknown", market_value_proxy: null };
   const outOfBudget = { ...good, property_id: "outside", asking_price: 250001 };
   const prohibited = { ...good, property_id: "prohibited", acquisition_evidence: {
-    transactions: [{ kind: "non_assignable", certainty: "explicit", source: "remarks", observation: "No assignments" }],
+    auction_screen: {status:"non_auction_reported",source:"fixture",observation:"Explicit non-auction"}, transactions: [{ kind: "non_assignable", certainty: "explicit", source: "remarks", observation: "No assignments" }],
     indicators: [], price_warnings: [], remarks_available: true, price_history_available: false, listing_status: "Active", listing_source: null
   }};
   const screened = screenFinancialMatches([close, good, below, loss, zero, centerLoss, unknown, outOfBudget, prohibited], 0, 250000, 10000);
@@ -165,7 +165,7 @@ test("strict match screening shows only positive conservative and central net, a
   assert.deepEqual(ids(rankByMatch(screened.rows, screened.matches)), ["good", "close"]);
   assert.equal(screened.matches.get(close).percent, 50);
   assert.equal(screened.matches.get(good).percent, 100);
-  assert.deepEqual(screened.rejected, { price: 1, terms: 1, evidence: 1, nonPositive: 3, belowTarget: 1 });
+  assert.deepEqual(screened.rejected, { price: 1, auction: 0, unverifiedSale: 0, terms: 1, evidence: 1, nonPositive: 3, belowTarget: 1 });
   const noTarget = screenFinancialMatches([good, close, below, loss, zero], 0, 250000, 0);
   assert.deepEqual(ids(noTarget.rows), ["good", "close", "below"]);
   assert.equal(noTarget.matches.get(below).percent, 100);
@@ -224,4 +224,16 @@ test("rounded investor-value display cannot promote a below-50% or zero net deal
  const positive={...rounded,property_id:"positive",downside_net:0,screened_net_exact:{conservative:0.49,central:200,optimistic:500}};
  assert.equal(screenFinancialMatches([rounded],0,250000,10000).rows.length,0);
  assert.equal(screenFinancialMatches([positive],0,250000,0).rows.length,1);
+});
+
+test("auction screening is mandatory even with exclusions disabled and legacy snapshots fail closed", () => {
+ const good={...deals[0], property_type:"Single Family"};
+ const unknown={...good, property_id:"unknown", acquisition_evidence:{...good.acquisition_evidence,auction_screen:undefined,provider_listing_type:"Standard"}};
+ const auction={...good, property_id:"auction", acquisition_evidence:{...good.acquisition_evidence, auction_screen:{status:"auction",source:"auctioneer",observation:"Minimum bid"}}};
+ const ambiguous={...good,property_id:"ambiguous",acquisition_evidence:{...good.acquisition_evidence,transactions:[{kind:"auction",certainty:"uncertain"}]}};
+ const old={...good,property_id:"old",acquisition_evidence:undefined};
+ const screen=screenFinancialMatches([good,unknown,auction,ambiguous,old],0,200000,10000,[]);
+ assert.deepEqual(ids(screen.rows),["a"]);
+ assert.equal(screen.rejected.auction,2);
+ assert.equal(screen.rejected.unverifiedSale,2);
 });

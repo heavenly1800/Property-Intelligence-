@@ -1,5 +1,7 @@
 import unittest
+import json
 from time import perf_counter
+from unittest.mock import patch
 
 from app.services.wholesale_listing_evidence import listing_evidence
 from test_wholesale_valuation_v4 import analyze, listing, sale
@@ -89,3 +91,40 @@ class ListingEvidenceTest(unittest.TestCase):
                             for row in rows))
         print(f"\n410 synthetic listings with valuation, underwriting and evidence: {elapsed:.3f}s")
         self.assertLess(elapsed, 5)
+
+
+class AuctionScreenTest(unittest.TestCase):
+    def test_documented_auction_overrides_generic_standard_label(self):
+        key = "42 fixture ave example oh 43611"
+        review = {key: {"status":"auction","source":"https://auction.example/detail","observation":"Minimum bid, not asking price."}}
+        with patch.dict("os.environ", {"WHOLESALE_SALE_METHOD_REVIEWS": json.dumps(review)}):
+            _, evidence, _ = evaluate({"formattedAddress": "42 Fixture Avenue, Example, Ohio 43611", "listingType": "Standard"})
+            self.assertEqual(evidence["auction_screen"]["status"], "auction")
+            self.assertEqual(evidence["auction_screen"]["source"], "https://auction.example/detail")
+
+    def test_missing_terms_and_generic_standard_never_clear(self):
+        for raw in ({}, {"listingType":"Standard"}, {"remarks":"Showings by appointment"}, {"listingAgent":{"name":"Agent"}}):
+            self.assertEqual(evaluate(raw)[1]["auction_screen"]["status"], "unverified")
+
+    def test_structured_and_text_auction_indicators_override_nonauction_claims(self):
+        for raw in ({"listingType":"Auction"}, {"priceType":"Minimum Bid"}, {"remarks":"Minimum bid $100,000"},
+                    {"remarks":"Opening bid $98,000"}, {"isAuction":True}, {"remarks":"Buyer’s premium 10%"},
+                    {"isAuction":False,"remarks":"Possible auction"}, {"isAuction":False,"remarks":"Bidding ends tomorrow"}):
+            with self.subTest(raw=raw):
+                self.assertEqual(evaluate(raw)[1]["auction_screen"]["status"], "auction")
+
+    def test_explicit_nonauction_evidence(self):
+        for raw in ({"isAuction":False}, {"saleType":"Traditional sale"}, {"remarks":"This is not an auction."}):
+            self.assertEqual(evaluate(raw)[1]["auction_screen"]["status"], "non_auction_reported")
+
+    def test_independently_reviewed_regular_sale_is_exact_price_and_expiry_bound(self):
+        raw = {"formattedAddress": "21 Fixture Drive, Example, OH 43611", "listingType": "Standard"}
+        review = {"21 fixture dr example oh 43611": {"status":"non_auction_reported","source":"https://broker.example/listing","observation":"Active, cash or conventional", "price":94500,"checked_on":"2026-12-27","expires_on":"2027-01-03"}}
+        from datetime import datetime, timezone
+        with patch("app.services.wholesale_listing_evidence.datetime") as clock, patch.dict("os.environ", {"WHOLESALE_SALE_METHOD_REVIEWS":json.dumps(review)}):
+            clock.now.return_value = datetime(2026, 12, 27, tzinfo=timezone.utc)
+            self.assertEqual(evaluate(raw, price=94500)[1]["auction_screen"]["status"], "non_auction_reported")
+            self.assertEqual(evaluate(raw, price=94501)[1]["auction_screen"]["status"], "unverified")
+            self.assertEqual(evaluate({**raw,"isAuction":True}, price=94500)[1]["auction_screen"]["status"], "auction")
+            clock.now.return_value = datetime(2027, 1, 4, tzinfo=timezone.utc)
+            self.assertEqual(evaluate(raw, price=94500)[1]["auction_screen"]["status"], "unverified")

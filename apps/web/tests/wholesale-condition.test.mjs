@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { listingCondition, matchesCondition, conditionPriority, listingRepresentationLabel } from "../src/pages/wholesaleConditionModel.ts";
 import { selectOpportunities, defaultFilters, screenFinancialMatches } from "../src/pages/wholesaleMarketModel.ts";
-const row=(status,id)=>({address:id,category:"Meets target provisionally", property_type:"Single Family", asking_price:100000, market_value_proxy:200000, downside_net:10000, net_assignment_at_asking_proxy:12000, comp_quality:"stronger", listing_condition_evidence:status?{status,claims:[],basis:"listing_claims_only"}:undefined});
+const row=(status,id)=>({acquisition_evidence: { auction_screen: {status:"non_auction_reported",source:"fixture",observation:"Explicit non-auction"}, transactions: [], price_warnings: [], indicators: [] },address:id,category:"Meets target provisionally", property_type:"Single Family", asking_price:100000, market_value_proxy:200000, downside_net:10000, net_assignment_at_asking_proxy:12000, comp_quality:"stronger", listing_condition_evidence:status?{status,claims:[],basis:"listing_claims_only"}:undefined});
 test("legacy, stylistic or otherwise unknown condition is never inferred to be repaired or renovated",()=>{
  const unknown=row(undefined,"Unknown");
  assert.equal(listingCondition(unknown),"unknown");
@@ -20,7 +20,7 @@ test("condition filters narrow cached matches without changing financial qualifi
 });
 test("a sourced pre-foreclosure report alone does not remove a financially viable candidate or establish condition",()=>{
  const candidate=row(undefined,"Claimed status");
- candidate.acquisition_evidence={transactions:[{kind:"pre_foreclosure",source:"source field",observation:"isPreForeclosure: true",certainty:"reported"}],price_warnings:[],indicators:[],remarks_available:false,price_history_available:false,listing_status:"Active",listing_source:null};
+ candidate.acquisition_evidence={...candidate.acquisition_evidence,transactions:[{kind:"pre_foreclosure",source:"source field",observation:"isPreForeclosure: true",certainty:"reported"}],price_warnings:[],indicators:[],remarks_available:false,price_history_available:false,listing_status:"Active",listing_source:null};
  assert.equal(screenFinancialMatches([candidate],0,200000,10000).rows.length,1);
  assert.equal(listingCondition(candidate),"unknown");
 });
@@ -39,7 +39,7 @@ test("manual condition reviews override filtering locally without mutating attri
 
 test("a financially qualifying renovated property with sourced pre-foreclosure remains researchable under hide renovated",()=>{
  const candidate=row("renovated","Reported renovated and pre-foreclosure");
- candidate.acquisition_evidence={transactions:[{kind:"pre_foreclosure",source:"source field",observation:"isPreForeclosure: true",certainty:"reported"}],price_warnings:[],indicators:[],remarks_available:false,price_history_available:false,listing_status:"Active",listing_source:null};
+ candidate.acquisition_evidence={...candidate.acquisition_evidence,transactions:[{kind:"pre_foreclosure",source:"source field",observation:"isPreForeclosure: true",certainty:"reported"}],price_warnings:[],indicators:[],remarks_available:false,price_history_available:false,listing_status:"Active",listing_source:null};
  assert.equal(matchesCondition(candidate,"exclude_renovated"),true);
  assert.equal(matchesCondition(candidate,"exclude_renovated","renovated"),true);
  assert.equal(matchesCondition(candidate,"repair"),false);
