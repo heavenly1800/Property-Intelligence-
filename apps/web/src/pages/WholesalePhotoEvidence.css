@@ -1,0 +1,23 @@
+.wholesale-photo-evidence { margin-block: 16px; scroll-margin-top: 16px; }
+.wholesale-photo-evidence > details > summary, .photo-estimate-review summary { cursor: pointer; font-weight: 650; }
+.wholesale-photo-evidence .media-gallery { margin-top: 12px; }
+.wholesale-photo-evidence .media-gallery h2 { font-size: 1rem; }
+.wholesale-photo-evidence .media-gallery label { color: inherit; }
+.wholesale-photo-evidence .media-gallery .photo-upload-label { font-size: 1rem; }
+.wholesale-photo-evidence .media-gallery input[type=file] { width: 100%; min-width: 0; overflow: hidden; }
+.wholesale-photo-evidence .media-gallery input[type=file]::file-selector-button { font: inherit; padding: 9px; }
+.wholesale-photo-evidence .media-actions { flex-wrap: wrap; }
+.wholesale-photo-evidence .media-actions button, .wholesale-photo-evidence .scanner-primary { min-height: 44px; white-space: normal; }
+.wholesale-photo-evidence .media-error { color: #b42318; overflow-wrap: anywhere; }
+.pi-shell .pi-content .wholesale-workspace .wholesale-photo-evidence .media-error { color: var(--pi-danger); }
+.photo-analyze-status { margin-top: 18px; }
+.photo-estimate-review { margin-top: 18px; border-top: 1px solid currentColor; padding-top: 10px; }
+.photo-estimate-amount { display: grid; gap: 3px; margin: 12px 0; }
+.photo-estimate-amount strong { font-size: clamp(1.7rem, 5vw, 2.2rem); line-height: 1.12; }
+.photo-estimate-review details { margin: 10px 0; }
+.photo-estimate-review button { margin-top: 12px; }
+@media (max-width: 600px) {
+  .wholesale-photo-evidence .media-actions button { flex: 1 1 120px; }
+  .wholesale-photo-evidence .media-gallery { padding: 10px; }
+  .wholesale-photo-evidence .scanner-primary { width: 100%; }
+}

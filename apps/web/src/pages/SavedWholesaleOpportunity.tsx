@@ -46,7 +46,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
       });
       setRecord(response);
       setNotes(current => current === submitted ? { ...notesFrom(response), research: current.research } : current);
-      setMessage(`Underwriting and checklist saved as revision ${response.version}.`);
+      setMessage(`Estimates and checklist saved as revision ${response.version}.`);
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 409
         ? "Revision conflict. Your changes are still a draft. Reopen the saved analysis to review the latest revision before saving again."
@@ -59,7 +59,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
   if (!record) return <main className="acquisition-workspace wholesale-workspace">
     <Link to={savedOpportunitiesPath}>Saved Opportunities</Link><h1>Saved deal</h1>
     {loading ? <p role="status">Loading saved opportunity…</p> : <p role="alert">{error}</p>}
-    <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
+    <Link to={crmPropertyPath(propertyId)}>Open saved property</Link>
   </main>;
 
   const market = record.market_snapshot;
@@ -77,12 +77,12 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
     actions={<>
       <div className="wholesale-actions">
         <Link to={savedOpportunitiesPath}>Saved Opportunities</Link>
-        <Link to={crmPropertyPath(propertyId)}>Open CRM property</Link>
+        <Link to={crmPropertyPath(propertyId)}>Open saved property</Link>
         {editable && <button className="wholesale-button" type="button" disabled={saving || !changed} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save underwriting changes"}
+          {saving ? "Saving…" : "Save estimates and checklist"}
         </button>}
         {editable && <button className="wholesale-button" type="button" aria-expanded={showCrm} onClick={() => setShowCrm(!showCrm)}>
-          {showCrm ? "Hide acquisition CRM" : "Manage acquisition"}
+          {showCrm ? "Hide deal tracking" : "Track this deal"}
         </button>}
       </div>
       <p>Saved version {record.version} · Saved repair estimate {usd(record.current_underwriting.results.scenarios.central.rehab_cost)}.</p>

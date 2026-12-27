@@ -25,10 +25,10 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
   const noteTooLong = combinedNote.length > 4000;
   if (!available) return null;
 
-  if (saved) return <div className="wholesale-save-result">
+  if (saved) return <div id={`save-deal-for-photos-${row.property_id}`} className="wholesale-save-result">
     <span role="status">{saved.created ? "Saved to your deals" : "Already in your deals"}</span>
     <Link to={saved.has_analysis ? savedAnalysisPath(saved.property_id) : crmPropertyPath(saved.property_id)}>
-      {saved.has_analysis ? "Open saved analysis" : "Open existing CRM record"}
+      {saved.has_analysis ? "Open saved analysis" : "Open existing saved deal"}
     </Link>
     {notes?.draft && (!saved.created || notes.draft !== saved.submittedDraft) &&
       <p>Open the saved deal to save changes to your estimates.</p>}
@@ -54,9 +54,9 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
     }
   }
 
-  return <div className="wholesale-save">
+  return <div id={`save-deal-for-photos-${row.property_id}`} className="wholesale-save">
     <button className="wholesale-button" type="button" aria-expanded={open} aria-controls={panel}
-      onClick={() => setOpen(!open)} disabled={busy}>Save to CRM</button>
+      onClick={() => setOpen(!open)} disabled={busy}>Save deal</button>
     {open && <form id={panel} onSubmit={event => { event.preventDefault(); void save(); }}>
       <label className="wholesale-field"><span>Deal note (optional)</span>
         <textarea value={note} maxLength={4000} disabled={busy} onChange={event => setNote(event.target.value)} rows={3} />

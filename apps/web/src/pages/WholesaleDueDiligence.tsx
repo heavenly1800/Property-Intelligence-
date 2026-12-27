@@ -3,11 +3,12 @@ import { createNote, getNotes } from "../services/crmService";
 import { safeListingLink } from "./wholesaleAnalysisModel";
 import type { Deal } from "./wholesaleAnalysisModel";
 import { assessAcquisition, emptyResearchEntry, RESEARCH_NOTE_PREFIX, researchNote,
-  researchReadiness, researchStates, researchTopics } from "./wholesaleAcquisitionModel";
-import type { Exclusion, ResearchDraft, ResearchEntry, ResearchTopic } from "./wholesaleAcquisitionModel";
+  researchReadiness, researchStates, researchTopics, diligenceChecklist, diligenceItems, diligenceHasConflict, researchEntryComplete, researchEntryStarted } from "./wholesaleAcquisitionModel";
+import type { Exclusion, ResearchDraft, ResearchEntry, ResearchTopic, DiligenceItem } from "./wholesaleAcquisitionModel";
 
-export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft, propertyId, editable }: {
+export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft, checked, setCheck, propertyId, editable }: {
   row: Deal; exclusions?: Exclusion[]; draft: ResearchDraft; setDraft: (draft: ResearchDraft) => void;
+  checked: readonly string[]; setCheck: (item: DiligenceItem, checked: boolean) => void;
   propertyId?: string; editable: boolean;
 }) {
   const [history, setHistory] = useState<string[] | null>(null);
@@ -25,6 +26,26 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
 
   function update(topic: ResearchTopic, patch: Partial<ResearchEntry>) {
     setDraft({ ...draft, [topic]: { ...(draft[topic] ?? emptyResearchEntry), ...patch } });
+  }
+
+  function researchFields(topic: ResearchTopic) {
+    const entry = draft[topic] ?? emptyResearchEntry;
+    return <fieldset key={topic} className="facts-card" disabled={!editable}>
+      <legend>{topic}</legend>
+      <label className="wholesale-field"><span>Verification status</span>
+        <select value={entry.status} onChange={event => update(topic, { status: event.target.value as ResearchEntry["status"] })}>
+          {researchStates.map(status => <option key={status}>{status}</option>)}
+        </select>
+      </label>
+      <label className="wholesale-field"><span>Finding</span>
+        <input value={entry.finding} maxLength={300} onChange={event => update(topic, { finding: event.target.value })} />
+      </label>
+      <label className="wholesale-field"><span>Source URL or reference</span>
+        <input value={entry.reference} maxLength={250} onChange={event => update(topic, { reference: event.target.value })} />
+      </label>
+      {entry.status === "Verified by user" && !researchEntryComplete(entry) &&
+        <p>Enter both a finding and its source to complete this verification.</p>}
+    </fieldset>;
   }
 
   async function loadHistory() {
@@ -50,7 +71,7 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
       await createNote(propertyId, { body: note, note_type: "general" });
       setSavedText(note);
       setHistory(current => current && [note, ...current]);
-      setMessage("Research saved as a CRM note.");
+      setMessage("Research saved to the deal notes.");
     } catch {
       setError("Could not save the research note. Check the record before retrying.");
     } finally {
@@ -78,31 +99,40 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
         {sourceSearch && <a href={sourceSearch} target="_blank" rel="noreferrer">Search for official county assessor resources</a>}
       </div>
     </details>
+    <section className="diligence-checklist" aria-labelledby="diligence-checks">
+      <h3 id="diligence-checks">Verification checklist</h3>
+      <p>Check an item yourself after confirming it, or record your verified findings and source to check it automatically. Entering a note alone does not verify it.</p>
+      <p className="scanner-muted">{propertyId ? "Save the checklist with your estimates, and save research separately to your deal notes."
+        : "Save this deal to keep your checklist and choose to include your research findings."}</p>
+      <ul className="wholesale-checklist diligence-checklist-items">{diligenceItems.map(item => {
+        const topics = diligenceChecklist[item] as readonly ResearchTopic[];
+        const automatic = topics.every(topic => researchEntryComplete(draft[topic]));
+        const started = topics.some(topic => researchEntryStarted(draft[topic]));
+        const conflict = diligenceHasConflict(draft, item);
+        return <li key={item}>
+          <label className="diligence-check">
+            <input type="checkbox" checked={!conflict && (automatic || checked.includes(item))} disabled={!editable || automatic || conflict}
+              onChange={event => setCheck(item, event.target.checked)} /> <span>{item}</span>
+          </label>
+          <small>{conflict ? "Conflicting evidence — resolve before checking" : automatic ? "Checked from your verified findings" : checked.includes(item)
+            ? "Checked by you" : started ? "Research recorded — verification incomplete" : "Not checked"}</small>
+          {(editable || started) && <details className="diligence-evidence">
+            <summary>{editable ? "Record or update research" : "Review research"}</summary>
+            <div className="wholesale-fields">{topics.map(topic => researchFields(topic))}</div>
+          </details>}
+        </li>;
+      })}</ul>
+    </section>
     {editable && <details className="wholesale-details">
-      <summary>Record verification findings</summary>
-      <p>{propertyId ? "Edits stay in this draft until you explicitly save a CRM note."
-        : "Edits are temporary in this market session. Include the findings in a CRM note when saving the opportunity."}</p>
-      <div className="wholesale-fields">{researchTopics.map(topic => {
-        const entry = draft[topic] ?? emptyResearchEntry;
-        return <fieldset key={topic} className="facts-card">
-          <legend>{topic}</legend>
-          <label className="wholesale-field"><span>Verification status</span>
-            <select value={entry.status} onChange={event => update(topic, { status: event.target.value as ResearchEntry["status"] })}>
-              {researchStates.map(status => <option key={status}>{status}</option>)}
-            </select>
-          </label>
-          <label className="wholesale-field"><span>Finding</span>
-            <input value={entry.finding} maxLength={300} onChange={event => update(topic, { finding: event.target.value })} />
-          </label>
-          <label className="wholesale-field"><span>Source URL or reference</span>
-            <input value={entry.reference} maxLength={250} onChange={event => update(topic, { reference: event.target.value })} />
-          </label>
-        </fieldset>;
-      })}</div>
-      {note.length > 4000 && <p role="alert">Shorten findings to fit the 4,000-character CRM note limit.</p>}
-      {propertyId && <button type="button" className="wholesale-button" disabled={busy || !note || note.length > 4000 || savedText === note}
-        onClick={() => void save()}>Save research as CRM note</button>}
+      <summary>Additional research findings</summary>
+      <div className="wholesale-fields">{researchTopics.filter(topic => !diligenceItems.some(item =>
+        (diligenceChecklist[item] as readonly ResearchTopic[]).includes(topic))).map(topic => researchFields(topic))}</div>
     </details>}
+    {editable && <>
+      {note.length > 4000 && <p role="alert">Shorten findings to fit the 4,000-character deal note limit.</p>}
+      {propertyId && <button type="button" className="wholesale-button" disabled={busy || !note || note.length > 4000 || savedText === note}
+        onClick={() => void save()}>Save research to deal notes</button>}
+    </>}
     {propertyId && <div>
       <button type="button" className="wholesale-button" disabled={busy} onClick={() => void loadHistory()}>Load saved research notes</button>
       {history?.length === 0 && <p>No saved research notes.</p>}

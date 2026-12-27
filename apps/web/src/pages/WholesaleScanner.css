@@ -102,3 +102,24 @@
 .scanner-value-row > div { min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
 .scanner-value-row strong { color:var(--scanner-ink); font-size:1.08rem; font-variant-numeric:tabular-nums; }
 @media(max-width:420px) { .scanner-value-row { grid-template-columns:1fr; } }
+
+/* Find Properties: keep search controls prominent, with compact secondary credits
+   and disclosure sections that a phone user can open or skip as needed. */
+.professional-scanner .scanner-discovery-grid { grid-template-columns: minmax(0, 1fr); }
+.professional-scanner .scanner-budget-compact { padding: 10px 14px; }
+.professional-scanner .scanner-budget-compact summary,
+.professional-scanner .scanner-collapsible > summary {
+  line-height: 1.45;
+  min-height: 36px;
+  cursor: pointer;
+  padding-block: 7px;
+  overflow-wrap: anywhere;
+}
+.professional-scanner .scanner-credit-count { color: var(--scanner-muted); font-size: .86rem; font-weight: 500; }
+.professional-scanner .scanner-budget-compact .scanner-allowance { max-width: 320px; }
+.professional-scanner .scanner-collapsible > .scanner-filter-grid { margin-bottom: 0; }
+.professional-scanner .scanner-match-details { margin-top: 8px; }
+.professional-scanner .scanner-result-anchor { scroll-margin-top: 16px; min-width: 0; }
+.professional-scanner > .scanner-collapsible,
+.professional-scanner .scanner-results > .scanner-collapsible,
+.professional-scanner .scanner-results > details.command-card { margin-block: 8px; }

@@ -7,6 +7,8 @@ export type SellerProposal = {
   inspection: string;
   assignment: string;
   other: string;
+  /** Optional editable seller-facing introduction; a fixed nonbinding disclaimer is always appended. */
+  message?: string;
 };
 
 // Only a single ordinary email address. Reject header separators, control characters,
@@ -20,6 +22,39 @@ export function proposalPhone(value: string) {
   if (!/^\+?[0-9 ().-]+$/.test(phone)) return null;
   const digits = phone.replace(/[^0-9]/g, "");
   return digits.length >= 7 && digits.length <= 15 ? "tel:" + (phone.startsWith("+") ? "+" : "") + digits : null;
+}
+type ListingRepresentative = { name: string | null; email: string | null; role: string };
+/** Only a single unambiguous cached representative is pre-filled. This is not verified contact evidence. */
+export function initialProposalContact(contacts: ListingRepresentative[] | undefined) {
+  const candidates = (contacts ?? []).filter(contact => contact.name?.trim() || proposalEmail(contact.email ?? ""));
+  const unique = new Map(candidates.map(contact => [JSON.stringify([contact.name?.trim() ?? "", proposalEmail(contact.email ?? "")?.toLowerCase() ?? ""]), contact]));
+  if (unique.size !== 1) return { name: "", email: "" };
+  const contact = [...unique.values()][0];
+  return { name: contact.name?.trim() ?? "", email: proposalEmail(contact.email ?? "") ?? "" };
+}
+export function validProposedPrice(value: number) {
+  return Number.isFinite(value) && value > 0 && value <= 100000000 ? value : null;
+}
+
+export type ProposalSuggestions = Pick<SellerProposal, "timing" | "inspection" | "assignment" | "other"> & { message: string };
+/** No-cost starter wording. No deadlines, deposits, price, funding or legal terms are assumed. */
+export const suggestedProposalTerms: ProposalSuggestions = {
+  timing: "Closing date to be mutually agreed after due diligence.",
+  inspection: "Subject to a mutually agreed inspection and review of the property's condition, title, and relevant sale information.",
+  assignment: "If an assignment is considered, discuss whether it is permitted and any required consent or disclosures; terms to be agreed in writing.",
+  other: "",
+  message: "I would appreciate the opportunity to discuss these preliminary terms and learn more about the seller's preferences. Please let me know if they are open to a conversation.",
+};
+/** Never replace the user's existing wording when filling in starter suggestions. */
+export function applyProposalSuggestions(draft: SellerProposal, suggestions: ProposalSuggestions): SellerProposal {
+  return {
+    ...draft,
+    timing: draft.timing.trim() ? draft.timing : suggestions.timing,
+    inspection: draft.inspection.trim() ? draft.inspection : suggestions.inspection,
+    assignment: draft.assignment.trim() ? draft.assignment : suggestions.assignment,
+    other: draft.other.trim() ? draft.other : suggestions.other,
+    message: draft.message?.trim() ? draft.message : suggestions.message,
+  };
 }
 const money = (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(amount);
 export function buildSellerProposal(draft: SellerProposal) {
@@ -36,6 +71,7 @@ export function buildSellerProposal(draft: SellerProposal) {
     draft.recipientName.trim() ? "Hello " + draft.recipientName.trim() + "," : "Hello,",
     "",
     "I'm interested in discussing a potential purchase of " + draft.property.trim() + ". Here are preliminary terms for discussion:",
+    ...(draft.message?.trim() ? ["", draft.message.trim()] : []),
     "", ...terms, "",
     "This is a nonbinding expression of interest only, not a purchase contract or commitment. All terms are subject to verification, due diligence, applicable disclosure requirements, negotiation, and a mutually agreed written purchase agreement. No party has an obligation to proceed.",
     "",

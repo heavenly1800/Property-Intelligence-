@@ -16,7 +16,7 @@ import BuyerResearchPanel from "../components/property-detail/BuyerResearchPanel
 import SellerNegotiationEvidence from "../components/property-detail/SellerNegotiationEvidence";
 import { listingRepresentationLabel } from "./wholesaleConditionModel";
 import { applyPhotoRepairRange } from "./wholesalePhotoEvidenceModel";
-import { auctionStatus, type Exclusion } from "./wholesaleAcquisitionModel";
+import { auctionStatus, syncDiligenceChecks, type Exclusion } from "./wholesaleAcquisitionModel";
 import { initialDraft, initialMatchedDraft, matchingNegotiationPrice, negotiatedProfitEstimate, negotiationProfitWindow, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd, withScenarioSellerPrice } from "./wholesaleAnalysisModel";
 import type { Comp, Deal, ScanResult, ScannerAssumptions, ScenarioName, UnderwritingDraft, UnderwritingOutcome, UnderwritingResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 import { buyerCostBreakdown, comparableAddressLink, comparableEvidenceFit, maxNegotiatedSellerPrice, scenarioMoneyRange,
@@ -24,18 +24,6 @@ import { buyerCostBreakdown, comparableAddressLink, comparableEvidenceFit, maxNe
 import type { MoneyRange, ContingencyOutcome } from "./wholesaleDealPresentationModel";
 import "../components/property-detail/PropertyDetailPage.css";
 import "./WholesalePropertyAnalysis.css";
-
-const checklist = [
-  "Verify listing availability",
-  "Verify ownership and title",
-  "Review comparable sales",
-  "Confirm comparable renovation condition",
-  "Inspect property condition",
-  "Verify rehabilitation scope",
-  "Confirm transaction expenses",
-  "Confirm applicable wholesaling and assignment requirements",
-  "Identify an appropriate end buyer",
-];
 
 const scenarioMetrics: Array<[string, (outcome: UnderwritingOutcome) => string]> = [
   ["Resale assumption", outcome => usd(outcome.resale_value)],
@@ -206,7 +194,6 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   const initial = useMemo(() => stored ? initialDraft(row, assumptions) : initialMatchedDraft(row, assumptions), [row, assumptions, stored]);
   const matchPrice = negotiatedProfitEstimate(row, assumptions)?.sellerRecommended ?? matchingNegotiationPrice(row, assumptions);
   const draft = notes?.draft ?? initial;
-  const checked = notes?.checked ?? [];
   const title = useRef<HTMLHeadingElement>(null);
   function setDraft(update: SetStateAction<UnderwritingDraft>) {
     updateNotes(current => ({ ...current, draft: typeof update === "function" ? update(current.draft ?? initial) : update }));
@@ -343,6 +330,13 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
     </section>
 
     <ListingPhotoAvailability row={row} saved={Boolean(crmPropertyId)} editable={editable} />
+    {crmPropertyId ? <WholesalePhotoEvidence propertyId={crmPropertyId} editable={editable}
+      currentRepairEstimate={central?.rehab_cost ?? draft.scenarios.central.repair_override ?? draft.rehab_allowance}
+      applyEstimate={range => setDraft(current => applyPhotoRepairRange(current, range))} /> :
+      <section id="property-photo-evidence" className="command-card"><h2>Property photos and repair estimates</h2>
+        <p>{actions ? "Save this deal to upload photos you took or have permission to use. AI can estimate the repairs it sees." :
+          "Photo-based repair estimates are available for saved deals."}</p>
+        {actions && row.property_id && <a href={`#save-deal-for-photos-${row.property_id}`} className="wholesale-button">Save deal to add photos</a>}</section>}
     <div className="workspace-grid">
       <div className="workspace-primary">
         <section className="command-card deal-economics" aria-labelledby="wholesale-economics">
@@ -354,7 +348,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
               range={scenarioMoneyRange(result, "rehab_cost")} pending={pending} />
           </div>
           <RepairAssumptionDetails row={row} draft={draft} result={result} />
-        <details className="wholesale-details" aria-labelledby="wholesale-comps">
+        {technicalView && <details className="wholesale-details" aria-labelledby="wholesale-comps">
           <summary id="wholesale-comps">Similar homes sold nearby ({comps.length} usable)</summary>
           <p>We look for similar homes sold within three miles in the last 180 days.
             Closer, more recent, similarly sized sales matter more. The score shows how strong the available sales data is.</p>
@@ -364,7 +358,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
               <li key={key}>{key.replaceAll("_", " ")} · {value} points</li>)}</ul>
           </details>}
           <Comparables comps={comps} excluded={row.excluded_comparables ?? []} row={row} market={market} />
-        </details>
+        </details>}
 
           <h3>Buyer’s estimated costs</h3>
           <div className="negotiation-financial-grid">
@@ -406,11 +400,6 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           </div>
           {!technicalView && <p className="scanner-muted">Choose Technical to see or change the detailed calculations.</p>}
         </section>
-        {crmPropertyId ? <WholesalePhotoEvidence propertyId={crmPropertyId} editable={editable}
-          applyEstimate={range => setDraft(current => applyPhotoRepairRange(current, range))} /> :
-          <section className="command-card"><h2>Property photos and repair estimates</h2>
-            <p>{editable ? "Save this deal to upload photos you took or have permission to use. AI can estimate the repairs it sees." :
-              "Photo-based repair estimates are available for saved deals."}</p></section>}
         {technicalView && <fieldset className="wholesale-controls-frame" disabled={!editable}>
           <UnderwritingControls draft={draft} setDraft={setDraft} restore={() => setDraft(current => restoreMarketValues(current, row))} />
           {row.rehab_estimate_evidence && <section className="command-card">
@@ -457,14 +446,18 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
             </details>
           </> : <p>Enter usable assumptions to calculate financial scenarios.</p>}
         </section>}
-        <BuyerResearchPanel city={market.city} state={market.state} propertyType={row.property_type} buyerPrice={central?.buyer_acquisition_price} sqft={row.sqft} zipCode={row.zip_code} county={row.county} scanType={assumptions.property_type} />
+        <BuyerResearchPanel technicalView={technicalView} city={market.city} state={market.state} propertyType={row.property_type} buyerPrice={central?.buyer_acquisition_price} sqft={row.sqft} zipCode={row.zip_code} county={row.county} scanType={assumptions.property_type} />
         <details className="command-card"><summary>Seller representation, recorded history and estimated proceeds</summary>
           <SellerNegotiationEvidence propertyId={row.property_id} city={market.city ?? row.city} state={market.state ?? row.state} county={row.county} propertyType={row.property_type ?? assumptions.property_type} sellerPrice={centralSeller} listingRepresentation={row.listing_representation} listingRepresentatives={Boolean(row.listing_contacts?.length)} />
         </details>
         <SellerProposalWorkspace key={row.address} row={row} suggestedPrice={centralSeller} editable={editable} crmPropertyId={crmPropertyId} />
         {crmPanel}
-        <details open={technicalView} className="command-card"><summary>Due diligence research</summary><WholesaleDueDiligence row={row} exclusions={exclusions} draft={notes?.research ?? {}}
-          setDraft={research => updateNotes(current => ({ ...current, research }))}
+        <details open={technicalView} className="command-card"><summary>Due diligence research ({notes?.checked?.length ?? 0} of 9 checked)</summary><WholesaleDueDiligence row={row} exclusions={exclusions} draft={notes?.research ?? {}}
+          setDraft={research => updateNotes(current => ({ ...current, research,
+            checked: syncDiligenceChecks(current.research ?? {}, research, current.checked ?? []) }))}
+          checked={notes?.checked ?? []}
+          setCheck={(item, confirm) => updateNotes(current => ({ ...current, checked: confirm
+            ? [...new Set([...(current.checked ?? []), item])] : (current.checked ?? []).filter(value => value !== item) }))}
           editable={editable} propertyId={crmPropertyId} /></details>
       </div>
 
@@ -474,17 +467,6 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
           <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "Unknown"}</dd></div>)}</dl>
           {market.screened_at && <p>Screened {new Date(market.screened_at).toLocaleString()}</p>}
           {missing.length > 0 && <p>Missing information · {missing.join(", ")}</p>}
-        </section>
-        <section className="command-card">
-          <h2>Verification checklist</h2>
-          <p>Check each item after you confirm it. Your selections are kept with this market search.</p>
-          <ul className="wholesale-checklist">{checklist.map(item => <li key={item}><label>
-            <input type="checkbox" checked={checked.includes(item)} disabled={!editable} onChange={event => {
-              const confirm = event.target.checked;
-              updateNotes(current => ({ ...current, checked: confirm
-                ? [...(current.checked ?? []), item] : (current.checked ?? []).filter(value => value !== item) }));
-            }} /> {item}
-          </label></li>)}</ul>
         </section>
       </aside>
     </div>
