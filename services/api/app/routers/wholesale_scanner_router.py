@@ -9,6 +9,7 @@ from app.infrastructure.database.wholesale_opportunity_repository import Wholesa
 from app.schemas.wholesale_opportunity import RESEARCH_PROPERTY_TYPES, SaveOpportunityInput, ScanInput, UpdateOpportunityInput
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
 from app.services.repair_cost_service import RepairCostService
+from app.services.wholesale_screening_rehab import catalog_revision, load_screening_catalog
 from app.services.investor_records import InvestorRecordInput, search_investor_records
 from app.services.wholesale_exa_sources import ExaSourceInput, budget_status as exa_budget_status, find_sources as exa_find_sources
 from app.services.wholesale_opportunity_service import freshness, get_opportunity, market_cache, market_requests, save_opportunity, update_opportunity
@@ -126,7 +127,12 @@ def scan(data: ScanInput, request: Request):
     if not isinstance(listings, list) or not isinstance(sales, list):
         raise HTTPException(502, 'Invalid cached records')
 
-    rows, comps = mod.analyze(listings, sales, data)
+    repair_catalog = load_screening_catalog() if data.auto_repair and data.property_type not in RESEARCH_PROPERTY_TYPES else None
+    rows, comps = mod.analyze(listings, sales, data, repair_catalog=repair_catalog)
+    assumptions = data.model_dump(exclude={'city', 'state', 'allow_live'})
+    # Always compute the revision server-side; only a saved search may
+    # present it back to guard deterministic reconstruction of the baseline.
+    assumptions['repair_catalog_revision'] = catalog_revision(repair_catalog) if data.auto_repair and data.property_type not in RESEARCH_PROPERTY_TYPES else None
     research_rows = mod.research_inventory(listings, data) if data.property_type in RESEARCH_PROPERTY_TYPES else []
     try:
         cache_freshness = freshness(market_cache(data.city, data.state, client=service_supabase, property_type=data.property_type))
@@ -147,7 +153,7 @@ def scan(data: ScanInput, request: Request):
         'requests_made': listing_requests + sold_requests,
         'screened_at': datetime.now(timezone.utc).isoformat(),
         'cache_freshness': cache_freshness,
-        'underwriting_inputs': data.model_dump(exclude={'city', 'state', 'allow_live'}),
+        'underwriting_inputs': assumptions,
         'valuation_engine_version': mod.VALUATION_ENGINE_VERSION,
         'valuation_type': 'research-only; no valuation or net income estimate' if data.property_type in RESEARCH_PROPERTY_TYPES else 'provisional market-value proxy; not verified ARV',
         'coverage': 'one Supabase cached page per endpoint'
