@@ -7,10 +7,12 @@ import { useAuth } from "../../context/AuthContext";
 
 type Props = {
   property: Property;
+  hideZeroValues?: boolean;
 };
 
 export default function PropertyCard({
   property,
+  hideZeroValues = false,
 }: Props) {
   const { organizationId } = useAuth();
   const scope = `${organizationId ?? ""}:${property.property_id}`;
@@ -60,9 +62,9 @@ export default function PropertyCard({
           Opportunity Evaluation
         </h3>
 
-        <h1>
+        {(!hideZeroValues || property.opportunity_score !== 0) && <h1>
           {property.opportunity_score ?? "Not evaluated"}
-        </h1>
+        </h1>}
 
         <p>
           Strategy:
@@ -70,7 +72,7 @@ export default function PropertyCard({
           {property.strategy ?? "Use Deal Strategy analysis"}
         </p>
 
-        <p>Evidence confidence: {property.confidence == null ? "Insufficient data" : `${property.confidence}%`}</p>
+        {(!hideZeroValues || property.confidence !== 0) && <p>Evidence confidence: {property.confidence == null ? "Insufficient data" : `${property.confidence}%`}</p>}
 
         <p>
           Next Action:

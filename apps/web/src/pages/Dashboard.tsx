@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
+import { visibleDashboardMetrics, visibleStageCounts, type DashboardMetric } from "./dashboardDisplayModel";
 
 import DashboardLayout from "../components/layout/DashboardLayout";
 import PropertyCard from "../components/property/PropertyCard";
@@ -58,47 +59,52 @@ export default function Dashboard() {
       {!loading && !error && stats && <>
         <section className="dashboard-section">
           <div className="dashboard-section-heading"><h2>Portfolio snapshot</h2><span>Current organization</span></div>
-          <div className="dashboard-stats">
-            <StatCard title="Properties" value={stats.totalProperties}/>
-            <StatCard title="Average score" value={stats.averageOpportunityScore ?? "Not evaluated"}/>
-            <StatCard title="Evaluated properties" value={stats.evaluatedProperties}/>
-            <StatCard title="Needs research" value={stats.needsResearch} attention={stats.needsResearch>0}/>
-          </div>
+          <DashboardMetrics emptyMessage="No portfolio metrics yet." metrics={[
+            { title: "Properties", value: stats.totalProperties },
+            { title: "Average score", value: stats.averageOpportunityScore ?? "Not evaluated" },
+            { title: "Evaluated properties", value: stats.evaluatedProperties },
+            { title: "Needs research", value: stats.needsResearch, attention: stats.needsResearch > 0 },
+          ]}/>
         </section>
         {crm && <section className="dashboard-section">
           <div className="dashboard-section-heading"><h2>Acquisition workflow</h2><Link to="/properties">View pipeline →</Link></div>
-          <div className="dashboard-stats">
-            <StatCard title="Overdue tasks" value={crm.overdue_tasks} attention={crm.overdue_tasks>0}/>
-            <StatCard title="Due today" value={crm.due_today}/>
-            <StatCard title="Due this week" value={crm.due_this_week}/>
-            <StatCard title="Under contract" value={crm.under_contract}/>
-            <StatCard title="Offers sent" value={crm.offers_sent}/>
-            <StatCard title="Follow-ups needed" value={crm.follow_ups_needed}/>
-          </div>
-          <ul className="dashboard-stage-list">{Object.entries(crm.leads_by_stage).map(([stage,count])=><li key={stage}>{stage.toLowerCase().replaceAll("_"," ")}: {count}</li>)}</ul>
+          <DashboardMetrics emptyMessage="No active workflow metrics." metrics={[
+            { title: "Overdue tasks", value: crm.overdue_tasks, attention: crm.overdue_tasks > 0 },
+            { title: "Due today", value: crm.due_today },
+            { title: "Due this week", value: crm.due_this_week },
+            { title: "Under contract", value: crm.under_contract },
+            { title: "Offers sent", value: crm.offers_sent },
+            { title: "Follow-ups needed", value: crm.follow_ups_needed },
+          ]}/>
+          {visibleStageCounts(crm.leads_by_stage).length > 0 && <ul className="dashboard-stage-list">{visibleStageCounts(crm.leads_by_stage).map(([stage,count])=><li key={stage}>{stage.toLowerCase().replaceAll("_"," ")}: {count}</li>)}</ul>}
         </section>}
         <section className="dashboard-section">
           <div className="dashboard-section-heading"><h2>Notification risks</h2><Link to="/notifications">Review notifications →</Link></div>
-          <div className="dashboard-stats">
-            <StatCard title="Unread" value={unread}/>
-            <StatCard title="Deadlines at risk" value={notifications.filter(n=>n.notification_type.includes("deadline")).length}/>
-            <StatCard title="Expiring offers" value={notifications.filter(n=>n.notification_type==="offer_expiring").length}/>
-            <StatCard title="Stale leads" value={notifications.filter(n=>n.notification_type==="stale_lead").length}/>
-          </div>
+          <DashboardMetrics emptyMessage="No unread notification risks." metrics={[
+            { title: "Unread", value: unread },
+            { title: "Deadlines at risk", value: notifications.filter(n=>n.notification_type.includes("deadline")).length },
+            { title: "Expiring offers", value: notifications.filter(n=>n.notification_type==="offer_expiring").length },
+            { title: "Stale leads", value: notifications.filter(n=>n.notification_type==="stale_lead").length },
+          ]}/>
           {notifications.slice(0,5).map(n=><p className="dashboard-note" key={n.notification_id}><strong>{n.severity.toUpperCase()}:</strong> {n.title} · {n.property_id}</p>)}
         </section>
         <section className="dashboard-section">
           <div className="dashboard-section-heading"><h2>Properties to review</h2><Link to="/properties">View all →</Link></div>
           {stats.topProperties.length === 0 ? <p>No properties available.</p> :
-            stats.topProperties.map(property=><PropertyCard key={property.property_id} property={property}/>)}
+            stats.topProperties.map(property=><PropertyCard key={property.property_id} property={property} hideZeroValues/>)}
         </section>
       </>}
     </DashboardLayout>
   );
 }
 
-type StatCardProps = { title: string; value: string | number; attention?: boolean };
-function StatCard({ title, value, attention }: StatCardProps) {
+function DashboardMetrics({ metrics, emptyMessage }: { metrics: DashboardMetric[]; emptyMessage: string }) {
+  const visible = visibleDashboardMetrics(metrics);
+  if (!visible.length) return <p>{emptyMessage}</p>;
+  return <div className="dashboard-stats">{visible.map(metric => <StatCard key={metric.title} {...metric}/>)}</div>;
+}
+
+function StatCard({ title, value, attention }: DashboardMetric) {
   return <article className={`dashboard-stat${attention ? " attention" : ""}`}>
     <h3>{title}</h3><strong>{value}</strong>
   </article>;
