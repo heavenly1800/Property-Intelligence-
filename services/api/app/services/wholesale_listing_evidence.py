@@ -1,8 +1,10 @@
 """Extract bounded listing observations without inferring legal or ownership status."""
 
+import json
 import math
+import os
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from itertools import islice
 
 TRANSACTIONS = {
@@ -40,7 +42,7 @@ NON_ASSIGNABLE = re.compile(
 )
 AMBIGUOUS_FORECLOSURE = r"\b(?:in foreclosure|foreclosure pending|subject to foreclosure)\b"
 PRICE_PATTERNS = {
-    "auction starting bid": r"\bstarting (?:auction )?bid\b",
+    "auction starting bid": r"\b(?:starting|minimum|opening|initial|winning|reserve)\s+(?:auction\s+)?bid\b|\b(?:buyer[’']?s? premium|bidder registration|bid online|bidding ends|live bidding|online bidding|auctioneer)\b",
     "down payment advertised": r"\b(?:asking price (?:is |represents )?(?:only (?:a )?)?(?:the )?down payment|down payment only|price shown (?:is |for )?(?:the )?down payment)\b",
     "monthly payment advertised": r"\b(?:asking price (?:is |represents )?(?:the )?monthly payment|price shown (?:is |for )?(?:the )?monthly payment|monthly payment only|\$[\d,.]+\s*/\s*mo(?:nth)?\b)",
     "partial ownership advertised": r"\b(?:fractional ownership|partial ownership|partial interest|\d+% ownership interest)\b",
@@ -119,7 +121,7 @@ def listing_evidence(listing, *, price, market_value, days_on_market):
             provider_kind = PROVIDER_LISTING_TYPES.get(value.casefold())
             if provider_kind:
                 add(provider_kind, "RentCast listingType", f"{field}: {_text(listing.get(field))}", "reported")
-            continue
+                continue
         for kind, pattern in TRANSACTIONS.items():
             if re.fullmatch(pattern, value, re.I):
                 add(kind, "source field", f"{field}: {value}", "reported")
@@ -190,6 +192,86 @@ def listing_evidence(listing, *, price, market_value, days_on_market):
             indicators.append({"kind": "price_reduction", "source": "listing price history",
                                "observation": f"Listed at ${previous:,.2f} on {day}; current ask ${price:,.2f}"})
     return {"transactions": transactions, "price_warnings": price_warnings, "indicators": indicators,
+            "auction_screen": auction_screen(listing, transactions, price_warnings, remarks=remarks, price=price),
             "provider_listing_type": _text(listing.get("listingType")) or None,
             "remarks_available": bool(remarks), "price_history_available": bool(dated_prices),
             "listing_status": _text(listing.get("status")), "listing_source": _text(listing.get("listingSource")) or None}, anomalies
+
+
+# Keep independent source-review observations in private runtime configuration,
+# not the public repository. Exact property and price are required for a
+# positive decision. Known auction evidence remains blocking until updated.
+SALE_REVIEW_ENV = "WHOLESALE_SALE_METHOD_REVIEWS"
+
+def configured_sale_review(key, split_key):
+    raw = os.getenv(SALE_REVIEW_ENV, "")
+    if not raw:
+        return None, False
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None, True
+        review = data.get(key) or data.get(split_key)
+        if review is None:
+            return None, False
+        if not isinstance(review, dict) or review.get("status") not in {"auction", "non_auction_reported", "unverified"}:
+            return None, True
+        if not _text(review.get("source"), 500).startswith("https://") or not _text(review.get("observation"), 500):
+            return None, True
+        return review, False
+    except (ValueError, TypeError, RecursionError):
+        return None, True
+
+def address_auction_key(value):
+    text = re.sub(r"[^a-z0-9 ]", " ", _text(value, 500).casefold())
+    text = re.sub(r"\bavenue\b", "ave", text)
+    text = re.sub(r"\broad\b", "rd", text)
+    text = re.sub(r"\bdrive\b", "dr", text)
+    text = re.sub(r"\bstreet\b", "st", text)
+    text = re.sub(r"\bohio\b", "oh", text)
+    return " ".join(text.split())
+
+def auction_screen(listing, transactions, price_warnings, *, remarks="", price=None):
+    """Fail closed on unavailable sale terms; Standard is not explicit non-auction evidence."""
+    key = address_auction_key(listing.get("formattedAddress"))
+    combined = " ".join(_text(listing.get(field), 500) for field in ("addressLine1", "city", "state", "zipCode"))
+    split_key = address_auction_key(combined)
+    review, invalid_review = configured_sale_review(key, split_key)
+    if review and review["status"] == "auction":
+        return {k: review[k] for k in ("status", "source", "observation")}
+    suspicious = [item for item in transactions if item["kind"] in {"auction", "sheriff", "tax"}
+                  and item["certainty"] != "negated"]
+    # Catch structured variants beyond the exact transaction vocabulary and
+    # price cues that may lack an explicit 'auction' word.
+    source_terms = " ".join(_text(listing.get(field)) for field in (*TRANSACTION_FIELDS, "priceType", "listingSource"))
+    if suspicious or "auction starting bid" in price_warnings or re.search(
+        r"\b(?:auction|bidding|minimum bid|starting bid|opening bid|sheriff.?s? sale|tax (?:deed )?sale)\b", source_terms, re.I
+    ) or re.search(r"\b(?:minimum|starting|opening|reserve)\s+bid\b|\b(?:bidding (?:starts|opens|closes|ends)|bidder registration|buyer[’']?s? premium)\b", remarks, re.I):
+        return {"status": "auction", "source": "listing terms", "observation": "Auction or bidding terms reported or suspected; not an ordinary asking price."}
+    if invalid_review:
+        return {"status": "unverified", "source": None, "observation": "Independent verification configuration unavailable."}
+    today = datetime.now(timezone.utc).date()
+    if review:
+        if review["status"] == "unverified":
+            return {k: review[k] for k in ("status", "source", "observation")}
+        try:
+            checked = date.fromisoformat(review.get("checked_on", ""))
+            expires = date.fromisoformat(review.get("expires_on", ""))
+            if (review["status"] == "non_auction_reported" and _positive(review.get("price")) == price and
+                checked <= today <= expires and (expires - checked).days <= 7):
+                return {k: review[k] for k in ("status", "source", "observation", "checked_on", "expires_on")}
+        except (ValueError, TypeError):
+            pass
+        return {"status": "unverified", "source": review["source"], "observation": "Independent sale-term review expired or the asking price changed."}
+
+    # Positive evidence must be specific to sale method. Absence of auction
+    # terminology, an agent name, or RentCast 'Standard' is not verification.
+    if listing.get("isAuction") is False or any(
+        (item["kind"] == "auction" and item["certainty"] == "negated") or
+        (item["kind"] == "traditional" and item["certainty"] in {"reported", "explicit"}
+         and item["source"] in {"source field", "listing remarks"})
+        for item in transactions
+    ):
+        return {"status": "non_auction_reported", "source": "explicit listing terms",
+                "observation": "Source explicitly reports non-auction or traditional sale terms; verify current price and written contract."}
+    return {"status": "unverified", "source": None, "observation": "No explicit non-auction sale terms in the available listing data."}
