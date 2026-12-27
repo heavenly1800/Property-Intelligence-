@@ -102,10 +102,14 @@ jobs:
           "${psql[@]}" < database/tests/027_buyer_preferences.sql
           "${psql[@]}" < database/migrations/028_add_exa_search_budget.sql
           "${psql[@]}" < database/tests/028_exa_search_budget.sql
+          "${psql[@]}" < database/migrations/029_add_wholesale_listing_refresh.sql
+          "${psql[@]}" < database/tests/029_wholesale_listing_refresh.sql
       - name: Verify concurrent saves and revisions
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-        run: python3 database/tests/025_concurrency.py
+        run: |
+          python3 database/tests/025_concurrency.py
+          python3 database/tests/029_concurrency.py
 
   staging-release:
     name: Release staging
