@@ -1,8 +1,8 @@
 export type PropertyMedia = {
   media_id: string;
   property_id: string;
-  storage_path: string;
-  public_url?: string;
+  image_url: string | null;
+  image_url_expires_in?: number | null;
   original_filename: string;
   media_type: string;
   caption?: string;
