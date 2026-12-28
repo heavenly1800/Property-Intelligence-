@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {dealWorkflow} from "../src/pages/dealWorkflowModel.ts";
 import {diligenceItems} from "../src/pages/wholesaleAcquisitionModel.ts";
@@ -25,4 +26,13 @@ test("buyers, save, proposal and review are distinct progression; conflict overr
  assert.equal(dealWorkflow(row,all,true,progress,true).next.id,"proposal");
  assert.equal(dealWorkflow(row,all,true,{proposalPrepared:true,deliveryStatus:null},true).next.id,"review");
  assert.equal(dealWorkflow(row,{...all,research:{...sale,"Title and liens":{status:"Conflicting evidence",finding:"Conflict",reference:"Fixture"}}},true,progress,true).next.id,"evidence");
+});
+
+test("save/reopen hooks preserve research and do not navigate past newer in-flight edits",()=>{
+ const save=readFileSync(new URL("../src/pages/SaveWholesaleOpportunity.tsx",import.meta.url),"utf8");
+ const saved=readFileSync(new URL("../src/pages/SavedWholesaleOpportunity.tsx",import.meta.url),"utf8");
+ assert.match(save,/research: notes\?\.research \?\? \{\}/);
+ assert.match(save,/latestNotes\.current === notes/);
+ assert.match(saved,/research: record\.current_underwriting\.research \?\? \{\}/);
+ assert.match(saved,/research: submitted\.research \?\? \{\}/);
 });

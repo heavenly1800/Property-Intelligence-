@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { crmPropertyPath, initialMatchedDraft, savedAnalysisPath } from "./wholesaleAnalysisModel";
@@ -15,6 +15,8 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
   onSaved: (result: SaveOutcome) => void;
 }) {
   const navigate = useNavigate();
+  const latestNotes=useRef(notes);
+  latestNotes.current=notes;
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [includeResearch, setIncludeResearch] = useState(false);
@@ -49,7 +51,7 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
       });
       onSaved({ ...outcome, submittedDraft });
       setOpen(false);
-      if (continueOnSave && outcome.created && outcome.has_analysis) navigate(savedAnalysisPath(outcome.property_id));
+      if (continueOnSave && outcome.created && outcome.has_analysis && latestNotes.current === notes) navigate(savedAnalysisPath(outcome.property_id));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not save this opportunity.");
     } finally {
