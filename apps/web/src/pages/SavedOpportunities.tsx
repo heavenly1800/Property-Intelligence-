@@ -122,6 +122,6 @@ function Workspace() {
 }
 
 export default function SavedOpportunities() {
-  const { organizationId } = useAuth();
-  return <Workspace key={organizationId} />;
+  const { organizationId, session, role } = useAuth();
+  return <Workspace key={JSON.stringify([organizationId,session?.user.id,role])} />;
 }

@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useWholesaleMarket, WholesaleViewToggle } from "../context/WholesaleMarketSession";
 import { api } from "../lib/api";
-import { canManageAcquisition, savedAnalysisPath, type SavedOpportunity } from "./wholesaleAnalysisModel";
+import { canManageAcquisition, savedAnalysisPath, type SavedOpportunity, type ScenarioName } from "./wholesaleAnalysisModel";
 import type { SavedOpportunitySummary } from "./savedOpportunitiesModel";
-import { buildBuyerPacket,buyerPacketHtml,comparisonRow,compareMoney,compareRange,comparePercent,packetCanExport,minCompare,maxCompare,toggleCompare, type BuyerPacket, type ComparisonRow } from "./dealComparisonModel";
+import { buildBuyerPacket,buyerPacketHtml,buyerPacketSections,comparisonRow,compareMoney,compareRange,comparePercent,packetCanExport,minCompare,maxCompare,toggleCompare, type BuyerPacket, type ComparisonRow } from "./dealComparisonModel";
 import "./DealComparisonWorkspace.css";
 
 type Load={status:"loading"}|{status:"error";error:string}|{status:"ready";record:SavedOpportunity};
@@ -49,55 +49,73 @@ export function ComparisonTable({rows,technicalView=false}:{rows:ComparisonRow[]
 }
 function PacketPreview({packet}:{packet:BuyerPacket}) {
  return <div className="buyer-packet-preview">
-   <h3>{packet.title}</h3><p><strong>{packet.address}</strong> · {packet.market}</p>
-   <p>{packet.propertyType} · Saved revision {packet.revision} · Analysis saved {packet.savedAt} · Last listing seen {packet.listingSeen}</p>
-   <p>{packet.source} · {packet.listingStatus} · {packet.saleStatus} · Similar sale evidence: {packet.comparableEvidence}</p>
-   <p>{packet.assumptions.financingMode} · {packet.assumptions.valuation} · {packet.assumptions.repairBasis}</p>
-   <div className="deal-compare-table-wrap"><table><thead><tr><th scope="col">Buyer estimates</th>{packet.scenarios.map(s=><th scope="col" key={s.label}>{s.label}</th>)}</tr></thead><tbody>
-    {([
-      ["Buyer purchase price","buyerPrice",compareMoney],["Repair allowance","repair",compareMoney],["Resale estimate","resale",compareMoney],["Total buyer project costs","projectCost",compareMoney],
-      ["Holding months","holdingMonths",(v:unknown)=>typeof v==="number"?v:"Unknown"],["Contingency","contingency",compareMoney],["Estimated buyer profit","buyerProfit",compareMoney],["Estimated buyer ROI","buyerRoi",comparePercent],
-    ] as const).map(([label,key,format])=><tr key={key}><th scope="row">{label}</th>{packet.scenarios.map(s=><td key={s.label}>{format(s[key])}</td>)}</tr>)}
-   </tbody></table></div>
-   <ul>{packet.caveats.map(value=><li key={value}>{value}</li>)}</ul>
+   <p className="scanner-muted">PROPERTY INTELLIGENCE · BUYER REVIEW</p>
+   <h3>{packet.title}</h3><p><strong>{packet.address}</strong></p>
+   <p>Estimates only · Review source, sale conditions and costs independently.</p>
+   {buyerPacketSections(packet).map(section=><section key={section.heading}><h4>{section.heading}</h4>
+    <table className="buyer-packet-table"><tbody>{section.rows.map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table>
+   </section>)}
+   <h4>Important limitations</h4><ul>{packet.caveats.map(value=><li key={value}>{value}</li>)}</ul>
  </div>;
 }
 function Workspace({rows}:{rows:SavedOpportunitySummary[]}) {
  const {role}=useAuth();
+ const printFrame=useRef<HTMLIFrameElement|null>(null);
+ useEffect(()=>()=>{printFrame.current?.remove();printFrame.current=null;},[]);
  const [{technicalView}]=useWholesaleMarket();
  const [open,setOpen]=useState(false),[selected,setSelected]=useState<string[]>([]),[loaded,setLoaded]=useState<Record<string,Load>>({}),[attempt,setAttempt]=useState(0),[query,setQuery]=useState("");
- const [packetId,setPacketId]=useState(""),[approvedKey,setApprovedKey]=useState(""),[status,setStatus]=useState("");
+ const [packetId,setPacketId]=useState(""),[scenario,setScenario]=useState<ScenarioName>("central"),[approvedKey,setApprovedKey]=useState(""),[status,setStatus]=useState("");
  // Scope selected IDs to the current authenticated org's existing saved summaries.
  const currentSelected=selected.filter(id=>rows.some(row=>row.property_id===id));
- const selectedKey=currentSelected.join("|");
+ const selectedKey=currentSelected.map(id=>id+":"+rows.find(row=>row.property_id===id)?.version).join("|");
  useEffect(()=>{
    if(!currentSelected.length){setLoaded({});return;}
    let active=true;
    setLoaded(Object.fromEntries(currentSelected.map(id=>[id,{status:"loading"}])));
    void Promise.all(currentSelected.map(async id=>{
      try{const record=await api.get<SavedOpportunity>("/wholesale-scanner/opportunities/"+encodeURIComponent(id));
-       if(record.property_id!==id||!record.current_underwriting?.results?.scenarios?.central||!record.market_snapshot?.row)throw new Error("Saved analysis unavailable.");
+       if(record.property_id!==id||record.version!==rows.find(row=>row.property_id===id)?.version||!record.current_underwriting?.results?.scenarios?.central||!record.market_snapshot?.row)throw new Error("Saved analysis unavailable.");
        if(active)setLoaded(previous=>({...previous,[id]:{status:"ready",record}}));
      }catch(error){if(active)setLoaded(previous=>({...previous,[id]:{status:"error",error:error instanceof Error?error.message:"Saved analysis unavailable."}}));}
    }));
    return()=>{active=false;};
  },[selectedKey,attempt]);
- const ready=currentSelected.flatMap(id=>loaded[id]?.status==="ready"?[loaded[id].record]:[]);
+ const ready=currentSelected.flatMap(id=>loaded[id]?.status==="ready"&&loaded[id].record.version===rows.find(row=>row.property_id===id)?.version?[loaded[id].record]:[]);
  const compared=ready.map(record=>comparisonRow(record));
  const packetRecord=ready.find(record=>record.property_id===packetId);
- const packet=packetRecord?buildBuyerPacket(packetRecord):null;
- const reviewKey=packetRecord?packetRecord.property_id+":"+packetRecord.version+":"+attempt:"";
+ const packet=packetRecord?buildBuyerPacket(packetRecord,undefined,scenario):null;
+ const reviewKey=packetRecord&&packet?packetRecord.property_id+":"+packetRecord.version+":"+attempt+":"+JSON.stringify(packet):"";
  const packetAllowed=packet!==null&&packetCanExport(packet);
  const exportAllowed=canManageAcquisition(role)&&packetAllowed&&Boolean(reviewKey)&&approvedKey===reviewKey;
- useEffect(()=>{setApprovedKey("");setStatus("");},[packetId,packetRecord?.version,selectedKey,attempt]);
- function download(){
-  if(!exportAllowed||!packet)return;
-  const url=URL.createObjectURL(new Blob([buyerPacketHtml(packet)],{type:"text/html;charset=utf-8"}));
-  const link=document.createElement("a");link.href=url;link.download="buyer-review-property-analysis.html";document.body.appendChild(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);setStatus("Printable file downloaded. Open it, review it, then print or save as PDF. Nothing was sent.");
+ useEffect(()=>{setApprovedKey("");setStatus("");},[packetId,scenario,packetRecord?.version,selectedKey,attempt]);
+ function printReport(){
+  if(!exportAllowed||!packet||!packetRecord)return;
+  // Recompute at click: a long-open page cannot print yesterday's approved packet
+  // after its freshness window or evidence expiry changes.
+  const current=buildBuyerPacket(packetRecord,undefined,scenario);
+  if(!packetCanExport(current)||JSON.stringify(current)!==JSON.stringify(packet)){setApprovedKey("");setStatus("Report date or evidence changed. Review again before printing.");return;}
+  printFrame.current?.remove();
+  const frame=document.createElement("iframe");
+  printFrame.current=frame;
+  frame.title="Private buyer report print preview";
+  frame.setAttribute("aria-hidden","true");frame.tabIndex=-1;
+  frame.sandbox.add("allow-same-origin","allow-modals");
+  frame.style.cssText="position:fixed;width:1px;height:1px;left:0;bottom:0;border:0;opacity:0;pointer-events:none";
+  frame.onload=()=>{
+   if(printFrame.current!==frame||!frame.isConnected)return;
+   const target=frame.contentWindow;
+   try{
+    if(!target)throw new Error("Print preview unavailable");
+    target.addEventListener("afterprint",()=>{frame.remove();if(printFrame.current===frame)printFrame.current=null;},{once:true});
+    target.focus();target.print();
+    setStatus("Print dialog requested. You may print or save as PDF locally. Nothing was sent.");
+   }catch{frame.remove();if(printFrame.current===frame)printFrame.current=null;setStatus("Print preview could not open. Try again in a browser that supports printing.");}
+  };
+  frame.srcdoc=buyerPacketHtml(current);
+  document.body.appendChild(frame);
  }
  return <section className="command-card deal-comparison" aria-labelledby="compare-heading">
-  <div className="deal-compare-heading"><div><h2 id="compare-heading">Compare saved deals</h2><p>Choose 2–4 saved analyses. Compare what matters before deciding which deal to research further. Save an unsaved deal first.</p></div><button className="scanner-primary" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Hide comparison":"Choose deals to compare"}</button></div>
+  <div className="deal-compare-heading"><div><h2 id="compare-heading">Compare saved deals</h2><p>Choose 2–4 saved analyses. Compare what matters before deciding which deal to research further. Save an unsaved deal first.</p></div><button className="scanner-primary" aria-expanded={open} onClick={()=>{setOpen(!open);setApprovedKey("");}}>{open?"Hide comparison":"Choose deals to compare"}</button></div>
   {open&&<>
    <WholesaleViewToggle />
    <label className="wholesale-field">Find a saved property<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search address"/></label>
@@ -111,17 +129,19 @@ function Workspace({rows}:{rows:SavedOpportunitySummary[]}) {
     {compared.length<currentSelected.length&&<p role="status">Showing {compared.length} of {currentSelected.length} selected deals. Other records are loading or unavailable.</p>}
     <ComparisonTable rows={compared} technicalView={technicalView}/>
    </>}
-   {canManageAcquisition(role)&&ready.length>0&&<section className="deal-packet-controls"><h3>Prepare buyer-ready report</h3><p>Preview a private printable buyer report. It excludes your wholesale profit, private seller contract assumptions, notes, contacts and photos. No one receives anything automatically.</p>
-    <label className="wholesale-field">Property for buyer report<select value={packetId} onChange={event=>setPacketId(event.target.value)}><option value="">Choose saved deal</option>{ready.map(record=><option key={record.property_id} value={record.property_id}>{record.market_snapshot.row.address}</option>)}</select></label>
-    {packet&&<><PacketPreview packet={packet}/><label className="deal-packet-approval"><input type="checkbox" disabled={!packetAllowed} checked={approvedKey===reviewKey} onChange={event=>setApprovedKey(event.target.checked?reviewKey:"")}/>I reviewed the report, confirmed current sale and assignment terms as applicable, and am authorized to use the listing facts and share this material with my intended recipient. Estimates remain unverified.</label>
-     {!packetAllowed&&<p role="alert">This deal has unresolved or incompatible sale terms, or an incomplete buyer price. Verify and update the saved analysis before exporting a buyer report.</p>}
-     <button className="scanner-primary" disabled={!exportAllowed} onClick={download}>Download printable buyer report</button>
+   {canManageAcquisition(role)&&ready.length>0&&<section className="deal-packet-controls"><h3>Prepare buyer-ready report</h3><p>Choose one saved buyer scenario. The exact private print preview excludes your wholesale profit, private seller contract assumptions, notes, contacts, listing links and photos. Nothing is sent or published.</p>
+    <label className="wholesale-field">Property for buyer report<select value={packetId} onChange={event=>{setPacketId(event.target.value);setScenario("central");setApprovedKey("");}}><option value="">Choose saved deal</option>{ready.map(record=><option key={record.property_id} value={record.property_id}>{record.market_snapshot.row.address}</option>)}</select></label>
+    {packet&&<><label className="wholesale-field">Buyer scenario<select value={scenario} onChange={event=>{setScenario(event.target.value as ScenarioName);setApprovedKey("");}}><option value="conservative">Cautious estimate</option><option value="central">Middle estimate</option><option value="optimistic">Optimistic estimate</option></select></label>
+     <PacketPreview packet={packet}/>
+     {!packetAllowed&&<div role="alert"><strong>Not ready to print</strong><ul>{packet.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul></div>}
+     <label className="deal-packet-approval"><input type="checkbox" disabled={!packetAllowed} checked={approvedKey===reviewKey} onChange={event=>setApprovedKey(event.target.checked?reviewKey:"")}/>I reviewed every displayed fact and estimate, independently checked current listing and assignment terms, and am authorized to use these facts for my intended recipient. I understand no returns or verified status are promised and any legally required fee disclosures must be provided separately.</label>
+     <button className="scanner-primary" disabled={!exportAllowed} onClick={printReport}>Print buyer report / Save as PDF</button>
      <p role="status">{status}</p></>}
    </section>}
   </>}
  </section>;
 }
 export default function DealComparisonWorkspace({rows}:{rows:SavedOpportunitySummary[]}) {
- const {organizationId}=useAuth();
- return <Workspace key={organizationId} rows={rows}/>;
+ const {organizationId,session,role}=useAuth();
+ return <Workspace key={JSON.stringify([organizationId,session?.user.id,role])} rows={rows}/>;
 }
