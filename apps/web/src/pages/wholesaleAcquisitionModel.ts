@@ -248,7 +248,7 @@ export function researchNote(draft: ResearchDraft) {
 export function researchReadiness(assessment: ReturnType<typeof assessAcquisition>, draft: ResearchDraft) {
   if (assessment.view !== "recommended") return assessment.readiness;
   const critical = coreResearchTopics.filter(topic => topic !== "Seller motivation evidence" && topic !== "Other acquisition restrictions");
-  if (critical.every(topic => draft[topic]?.status === "Verified by user" && draft[topic]?.reference.trim()) &&
+  if (critical.every(topic => researchEntryComplete(draft[topic])) &&
     !Object.values(draft).some(entry => entry.status === "Conflicting evidence")) return "Ready for seller outreach";
   return researchNote(draft) ? "Due diligence in progress" : assessment.readiness;
 }

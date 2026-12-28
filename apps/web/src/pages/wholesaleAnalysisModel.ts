@@ -276,7 +276,7 @@ export type SavedOpportunity = {
   original_listing: { source: string; provider_property_id: string | null; listing_last_seen_at: string | null };
   market_snapshot: Omit<ScanResult, "rows" | "budget" | "screened" | "listing_count" | "sold_count"> & { row: Deal };
   original_underwriting: { assumptions: UnderwritingDraft; results: UnderwritingResult };
-  current_underwriting: { assumptions: UnderwritingDraft; results: UnderwritingResult };
+  current_underwriting: { assumptions: UnderwritingDraft; results: UnderwritingResult; research?: ResearchDraft };
 };
 
 export type UnderwritingOutcome = {

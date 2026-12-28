@@ -4,21 +4,27 @@ import { useAuth } from "../../context/AuthContext";
 import { canManageBuyers } from "../../pages/buyerDirectoryModel";
 import { businessResearchLinks, buyerResearchDraft, privateMatchDraft, publicDirectoryLinks } from "../../pages/buyerResearchModel";
 import "./BuyerResearchPanel.css";
+import DealInvestorShortlist,{useInvestorShortlist} from "./DealInvestorShortlist";
 import PrivateBuyerMatchPanel from "./PrivateBuyerMatchPanel";
 import InvestorRecordsPanel, { type InvestorRecordMarket } from "./InvestorRecordsPanel";
 
-export default function BuyerResearchPanel(market: InvestorRecordMarket & { technicalView: boolean }) {
+export default function BuyerResearchPanel(market: InvestorRecordMarket & { technicalView: boolean; propertyId?:string; onShortlistCount?:(n:number)=>void }) {
   const {role}=useAuth();
+  const manage=canManageBuyers(role);
+  const shortlist=useInvestorShortlist(market.propertyId,manage,market.onShortlistCount);
+  const savedIds=new Set((shortlist.rows??[]).flatMap(row=>row.buyer_id?[row.buyer_id]:[]));
+  const savedBusinesses=new Set((shortlist.rows??[]).flatMap(row=>row.business_name?[row.business_name]:[]));
   const [company,setCompany]=useState(""),[source,setSource]=useState("");
   const [recordOpen,setRecordOpen]=useState(false);
   const links=businessResearchLinks(market);
   const subject=privateMatchDraft(market);
   const draft=buyerResearchDraft(company,source);
-  return <details className="command-card buyer-research-panel" aria-labelledby="buyer-research-title">
+  return <details id="deal-buyer-checks" className="command-card buyer-research-panel" aria-labelledby="buyer-research-title">
     <summary id="buyer-research-title">Find buyers and investors</summary>
     <p>{canManageBuyers(role) ? "Check your private buyer list and discover other potential investors from recorded sales, all in one place." : "Discover potential investors from recorded sales."} No searches run until you ask and no contact is sent.</p>
-    {canManageBuyers(role)&&<PrivateBuyerMatchPanel key={JSON.stringify(subject)} subject={subject}/>}
-    <InvestorRecordsPanel {...market} canReviewDeeds={canManageBuyers(role)} onChooseBusiness={canManageBuyers(role)?name=>{setCompany(name);setSource("");setRecordOpen(true);}:undefined}/>
+    {manage&&<DealInvestorShortlist propertyId={market.propertyId} currentPrice={market.buyerPrice} state={shortlist}/>}
+    {manage&&<PrivateBuyerMatchPanel key={JSON.stringify(subject)} subject={subject} savedIds={savedIds} shortlistBusy={shortlist.busy} onShortlist={shortlist.available&&market.buyerPrice? (buyer_id,strategy)=>void shortlist.add({source_kind:"private_directory",buyer_id,strategy,buyer_price:market.buyerPrice!}):undefined}/>}
+    <InvestorRecordsPanel {...market} savedBusinesses={savedBusinesses} shortlistBusy={shortlist.busy} onShortlist={shortlist.available&&market.buyerPrice?business_name=>void shortlist.add({source_kind:"cached_sale_records",business_name,buyer_price:market.buyerPrice!}):undefined} canReviewDeeds={canManageBuyers(role)} onChooseBusiness={canManageBuyers(role)?name=>{setCompany(name);setSource("");setRecordOpen(true);}:undefined}/>
     <details><summary>Additional business research and verification links</summary>
     <p>Research investment companies, acquisition programs and local investor associations for this market and property type. These external links are supplemental, not a list of confirmed buyers.</p>
     {links.length?<div className="buyer-research-actions">{links.map(link=><a key={link.label} href={link.url} target="_blank" rel="noopener noreferrer" className="wholesale-button">{link.label} ↗</a>)}</div>:<p>City and state must be available to generate market-specific research links.</p>}

@@ -5,9 +5,9 @@ import { proposalEmail } from "./sellerProposalModel";
 
 import { deliveryLabel, verifiedEmailContact, type DeliveryConfig, type DeliveryRecord } from "./sellerOfferDeliveryModel";
 
-export default function SellerOfferDelivery({ propertyId, proposal, recipient, recipientName, verified, contacts, restricted }: {
+export default function SellerOfferDelivery({ propertyId, proposal, recipient, recipientName, verified, contacts, restricted, onDeliveryStatus }: {
   propertyId?: string; proposal: { subject: string; body: string }; recipient: string; recipientName: string;
-  verified: boolean; contacts: Contact[]; restricted: boolean;
+  verified: boolean; contacts: Contact[]; restricted: boolean; onDeliveryStatus?: (status:string|null)=>void;
 }) {
   const [cfg, setCfg] = useState<DeliveryConfig | null>(null);
   const [history, setHistory] = useState<DeliveryRecord[]>([]);
@@ -43,6 +43,8 @@ export default function SellerOfferDelivery({ propertyId, proposal, recipient, r
   }, [propertyId, root]);
   useEffect(() => { setChecked(false); setPermission(false); setSource(""); }, [scope]);
   const currentReview = reviewScope === scope ? review : null;
+  const reviewStatus=currentReview?.status??null;
+  useEffect(()=>{onDeliveryStatus?.(reviewStatus);return()=>onDeliveryStatus?.(null);},[reviewStatus,onDeliveryStatus]);
   const knownContact = verifiedEmailContact(contacts, recipient);
   const validRecipient = Boolean(proposalEmail(recipient));
   const canRecord = Boolean(knownContact || (permission && source.trim().length >= 3 && recipientName.trim()));
@@ -74,7 +76,7 @@ export default function SellerOfferDelivery({ propertyId, proposal, recipient, r
       try { await refresh(); } catch { /* no automatic send or retry */ }
     } finally { inFlight.current = false; setBusy(false); }
   }
-  return <section className="facts-card" aria-label="Review and send to seller">
+  return <section id="seller-offer-delivery" className="facts-card" aria-label="Review and send to seller">
     <h3>Review &amp; send to seller</h3>
     <p>Send the nonbinding proposal as an email, not a signed purchase contract. Each message requires your review and confirmation.</p>
     {!propertyId ? <p>Save this deal first to keep a delivery record and verified contact.</p> : !cfg?.draft_available ? <p>{cfg?.blocked_reason || "Direct email sending is not connected yet. You can use Open email draft above."}</p> : <>

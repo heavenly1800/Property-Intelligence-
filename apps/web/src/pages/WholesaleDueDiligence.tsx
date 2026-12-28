@@ -99,11 +99,15 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
         {sourceSearch && <a href={sourceSearch} target="_blank" rel="noreferrer">Search for official county assessor resources</a>}
       </div>
     </details>
+    <details id="deal-sale-checks" className="wholesale-details"><summary>Check the listing, full price and sale type</summary>
+      <p>Mark these as verified only after checking the current source yourself. The model never confirms the seller's terms.</p>
+      <div className="wholesale-fields">{(["Listing identity and status","Full purchase price","Transaction type"] as const).map(topic=>researchFields(topic))}</div>
+    </details>
     <section className="diligence-checklist" aria-labelledby="diligence-checks">
       <h3 id="diligence-checks">Verification checklist</h3>
       <p>Check an item yourself after confirming it, or record your verified findings and source to check it automatically. Entering a note alone does not verify it.</p>
-      <p className="scanner-muted">{propertyId ? "Save the checklist with your estimates, and save research separately to your deal notes."
-        : "Save this deal to keep your checklist and choose to include your research findings."}</p>
+      <p className="scanner-muted">{propertyId ? "Save estimates and research together to keep these verification fields and checklist. Older research notes remain available below; verify and re-enter older findings once if needed."
+        : "Save this deal to keep the checklist and research findings together."}</p>
       <ul className="wholesale-checklist diligence-checklist-items">{diligenceItems.map(item => {
         const topics = diligenceChecklist[item] as readonly ResearchTopic[];
         const automatic = topics.every(topic => researchEntryComplete(draft[topic]));
@@ -116,22 +120,22 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
           </label>
           <small>{conflict ? "Conflicting evidence — resolve before checking" : automatic ? "Checked from your verified findings" : checked.includes(item)
             ? "Checked by you" : started ? "Research recorded — verification incomplete" : "Not checked"}</small>
-          {(editable || started) && <details className="diligence-evidence">
+          {item=== "Verify listing availability" ? <p><a href="#deal-sale-checks">See listing checks above</a></p> : (editable || started) && <details className="diligence-evidence">
             <summary>{editable ? "Record or update research" : "Review research"}</summary>
-            <div className="wholesale-fields">{topics.map(topic => researchFields(topic))}</div>
+            <div className="wholesale-fields">{topics.filter(topic=>topic!=="Listing identity and status").map(topic => researchFields(topic))}</div>
           </details>}
         </li>;
       })}</ul>
     </section>
     {editable && <details className="wholesale-details">
       <summary>Additional research findings</summary>
-      <div className="wholesale-fields">{researchTopics.filter(topic => !diligenceItems.some(item =>
+      <div className="wholesale-fields">{researchTopics.filter(topic => !["Full purchase price","Transaction type"].includes(topic) && !diligenceItems.some(item =>
         (diligenceChecklist[item] as readonly ResearchTopic[]).includes(topic))).map(topic => researchFields(topic))}</div>
     </details>}
     {editable && <>
       {note.length > 4000 && <p role="alert">Shorten findings to fit the 4,000-character deal note limit.</p>}
       {propertyId && <button type="button" className="wholesale-button" disabled={busy || !note || note.length > 4000 || savedText === note}
-        onClick={() => void save()}>Save research to deal notes</button>}
+        onClick={() => void save()}>Copy research to deal notes (optional)</button>}
     </>}
     {propertyId && <div>
       <button type="button" className="wholesale-button" disabled={busy} onClick={() => void loadHistory()}>Load saved research notes</button>

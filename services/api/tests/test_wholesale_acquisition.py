@@ -89,7 +89,8 @@ class WholesaleAcquisitionTest(unittest.TestCase):
                 }) as save, patch.object(wholesale_rentcast, "build_opener") as provider, \
                 patch.object(wholesale_rentcast, "service_supabase") as provider_db:
             result = service.save_opportunity(self.request(
-                underwriting=edited, checklist=[REVIEW_ITEM, REVIEW_ITEM], note="<script>plain user note</script>"
+                underwriting=edited, checklist=[REVIEW_ITEM, REVIEW_ITEM], note="<script>plain user note</script>",
+                research={"Comparable sales": {"status":"Unverified","finding":"Review these comps","reference":"Fixture source"}}
             ), "org-a", "member-a")
         self.assertTrue(result["created"])
         existing.assert_called_once_with("org-a", self.scanner_id)
@@ -116,6 +117,8 @@ class WholesaleAcquisitionTest(unittest.TestCase):
         self.assertEqual(payload["p_current"]["results"]["scenarios"]["central"]["rehab_cost"], 45_000)
         self.assertIsNone(payload["p_current"]["results"]["verified_arv"])
         self.assertEqual(payload["p_checklist"], [REVIEW_ITEM])
+        self.assertEqual(payload["p_current"]["research"]["Comparable sales"]["finding"], "Review these comps")
+        self.assertNotIn("research", payload["p_original"])
         self.assertEqual(payload["p_note"], "<script>plain user note</script>")
 
     def test_duplicate_scanner_id_returns_existing_without_research_writes_or_cache(self):

@@ -23,6 +23,29 @@ DiligenceItem = Literal[
 ]
 
 
+# Stored inside the existing versioned underwriting JSON snapshot; no schema migration.
+ResearchTopic = Literal[
+    "Listing identity and status", "Full purchase price", "Transaction type",
+    "Parcel and assessor information", "Ownership and seller authority", "Property characteristics",
+    "Comparable sales", "Property condition", "Seller motivation evidence", "Contract assignability",
+    "Other acquisition restrictions", "Title and liens", "Comparable renovation condition",
+    "Property inspection", "Rehabilitation scope", "Transaction expenses", "Wholesaling requirements",
+    "End buyer suitability",
+]
+ResearchStatus = Literal["Unknown", "Unverified", "Provisionally supported", "Verified by user",
+                         "Conflicting evidence", "Not applicable"]
+
+
+class ResearchEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: ResearchStatus
+    finding: Annotated[str, StringConstraints(max_length=300)]
+    reference: Annotated[str, StringConstraints(max_length=250)]
+
+
+ResearchDraft = Annotated[dict[ResearchTopic, ResearchEntry], Field(max_length=18)]
+
+
 ProviderPropertyType = Literal["Single Family", "Condo", "Townhouse", "Manufactured", "Multi-Family", "Apartment", "Land"]
 RESEARCH_PROPERTY_TYPES = frozenset({"Apartment", "Land"})
 
@@ -67,6 +90,7 @@ class SaveOpportunityInput(BaseModel):
     screened_at: AwareDatetime | None = None
     underwriting: WholesaleUnderwritingInput | None = None
     checklist: list[DiligenceItem] = Field(default_factory=list, max_length=9)
+    research: ResearchDraft | None = None
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
 
 
@@ -76,3 +100,4 @@ class UpdateOpportunityInput(BaseModel):
     expected_version: Annotated[int, Field(ge=1, lt=2_147_483_647, strict=True)]
     underwriting: WholesaleUnderwritingInput
     checklist: list[DiligenceItem] = Field(default_factory=list, max_length=9)
+    research: ResearchDraft | None = None

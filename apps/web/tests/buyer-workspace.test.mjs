@@ -21,7 +21,8 @@ function nodes(root, type) {
 }
 
 test('private and public record searches share a single in-analysis entry with role separation', () => {
-  const privatePanel=() => null, publicPanel=() => null;
+  const privatePanel=() => null, publicPanel=() => null, shortlistPanel=() => null;
+  const requested=[];
   const role={value:"owner"};
   const panel=load("BuyerResearchPanel",{
     react:{useState:initial=>[initial,()=>{}]},
@@ -29,14 +30,17 @@ test('private and public record searches share a single in-analysis entry with r
     '../../context/AuthContext':{useAuth:()=>({role:role.value})},
     '../../pages/buyerDirectoryModel':directoryModel,
     '../../pages/buyerResearchModel':researchModel,
+    './DealInvestorShortlist':{__esModule:true,default:shortlistPanel,useInvestorShortlist:(id,allowed)=>{requested.push([id,allowed]);return {rows:[],available:allowed,busy:false,add:()=>{}};}},
     './PrivateBuyerMatchPanel':{__esModule:true,default:privatePanel},
     './InvestorRecordsPanel':{__esModule:true,default:publicPanel}
   });
-  const market={city:"Toledo",state:"OH",propertyType:"Single Family",buyerPrice:100000,technicalView:false};
+  const market={city:"Toledo",state:"OH",propertyType:"Single Family",buyerPrice:100000,technicalView:false,propertyId:"fixture"};
   const tree=panel(market);
   assert.equal(tree.type,"details");
   assert.equal(nodes(tree,"summary")[0].props.children,"Find buyers and investors");
   assert.equal(nodes(tree,privatePanel).length,1);
+  assert.equal(nodes(tree,shortlistPanel).length,1);
+  assert.deepEqual(requested[0],["fixture",true]);
   assert.equal(nodes(tree,publicPanel).length,1);
   assert.equal(nodes(tree,publicPanel)[0].props.technicalView,false);
   assert.equal(nodes(tree,publicPanel)[0].props.canReviewDeeds,true);
