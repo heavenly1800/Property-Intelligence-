@@ -9,6 +9,7 @@ import { RehabilitationControls, UnderwritingControls } from "./WholesaleUnderwr
 import WholesaleOptimization, { RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyResults } from "./WholesaleStrategy";
 import WholesaleDueDiligence from "./WholesaleDueDiligence";
+import DealWorkflowRail from "./DealWorkflowRail";
 import WholesalePhotoEvidence from "./WholesalePhotoEvidence";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
 import SellerProposalWorkspace from "./SellerProposalWorkspace";
@@ -191,6 +192,8 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   stored?: { assumptions: UnderwritingDraft; results: UnderwritingResult };
 }) {
   const [{ technicalView }] = useWholesaleMarket();
+  const [proposalPrepared,setProposalPrepared]=useState(false);
+  const [deliveryStatus,setDeliveryStatus]=useState<string|null>(null);
   const initial = useMemo(() => stored ? initialDraft(row, assumptions) : initialMatchedDraft(row, assumptions), [row, assumptions, stored]);
   const matchPrice = negotiatedProfitEstimate(row, assumptions)?.sellerRecommended ?? matchingNegotiationPrice(row, assumptions);
   const draft = notes?.draft ?? initial;
@@ -274,6 +277,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       </div></div>
       <div className="wholesale-workspace-actions"><WholesaleViewToggle />{actions}</div>
     </header>
+    {!technicalView&&<DealWorkflowRail row={row} notes={notes} saved={Boolean(crmPropertyId)} editable={editable} progress={{proposalPrepared,deliveryStatus}}/>}
     {auctionStatus(row) === "likely_non_auction" && <p className="command-card wholesale-warning" role="status"><strong>Likely regular sale (not confirmed).</strong> A listing contact is named, and no auction or foreclosure signs were found. Confirm the full price, sale type and whether you may transfer the contract to a buyer before making an offer.</p>}
 
     <section className="command-card decision-panel" aria-labelledby="wholesale-summary" aria-busy={pending}>
@@ -450,9 +454,9 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
         <details className="command-card"><summary>Seller representation, recorded history and estimated proceeds</summary>
           <SellerNegotiationEvidence propertyId={row.property_id} city={market.city ?? row.city} state={market.state ?? row.state} county={row.county} propertyType={row.property_type ?? assumptions.property_type} sellerPrice={centralSeller} listingRepresentation={row.listing_representation} listingRepresentatives={Boolean(row.listing_contacts?.length)} />
         </details>
-        <SellerProposalWorkspace key={row.address} row={row} suggestedPrice={centralSeller} editable={editable} crmPropertyId={crmPropertyId} />
+        <SellerProposalWorkspace onDraftReady={setProposalPrepared} onDeliveryStatus={setDeliveryStatus} key={row.address} row={row} suggestedPrice={centralSeller} editable={editable} crmPropertyId={crmPropertyId} />
         {crmPanel}
-        <details open={technicalView} className="command-card"><summary>Due diligence research ({notes?.checked?.length ?? 0} of 9 checked)</summary><WholesaleDueDiligence row={row} exclusions={exclusions} draft={notes?.research ?? {}}
+        <details id="deal-evidence-checks" open={technicalView} className="command-card"><summary>Due diligence research ({notes?.checked?.length ?? 0} of 9 checked)</summary><WholesaleDueDiligence row={row} exclusions={exclusions} draft={notes?.research ?? {}}
           setDraft={research => updateNotes(current => ({ ...current, research,
             checked: syncDiligenceChecks(current.research ?? {}, research, current.checked ?? []) }))}
           checked={notes?.checked ?? []}

@@ -14,7 +14,7 @@ export default function BuyerResearchPanel(market: InvestorRecordMarket & { tech
   const links=businessResearchLinks(market);
   const subject=privateMatchDraft(market);
   const draft=buyerResearchDraft(company,source);
-  return <details className="command-card buyer-research-panel" aria-labelledby="buyer-research-title">
+  return <details id="deal-buyer-checks" className="command-card buyer-research-panel" aria-labelledby="buyer-research-title">
     <summary id="buyer-research-title">Find buyers and investors</summary>
     <p>{canManageBuyers(role) ? "Check your private buyer list and discover other potential investors from recorded sales, all in one place." : "Discover potential investors from recorded sales."} No searches run until you ask and no contact is sent.</p>
     {canManageBuyers(role)&&<PrivateBuyerMatchPanel key={JSON.stringify(subject)} subject={subject}/>}

@@ -1,0 +1,9 @@
+.deal-workflow-rail{margin-block:14px}
+.deal-workflow-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:0;list-style:none;margin:14px 0}
+.deal-workflow-step{width:100%;height:100%;text-align:left;background:transparent;color:inherit;border:1px solid var(--scanner-border,#d7e4e6);border-radius:9px;padding:10px;cursor:pointer}
+.deal-workflow-step span,.deal-workflow-step small{display:block}
+.deal-workflow-step small{margin-top:5px;opacity:.8}
+.deal-workflow-steps [data-status="checked"] .deal-workflow-step{border-color:#3d8c78}
+.deal-workflow-steps [data-status="blocked"] .deal-workflow-step{border-color:#a34e3a}
+#deal-sale-checks,#deal-evidence-checks,#deal-buyer-checks,#listing-contacts,#seller-offer-delivery{scroll-margin-top:90px}
+@media(max-width:700px){.deal-workflow-steps{grid-template-columns:1fr}.deal-workflow-step{display:flex;align-items:center;justify-content:space-between;gap:8px}.deal-workflow-step small{margin-top:0;white-space:nowrap}}

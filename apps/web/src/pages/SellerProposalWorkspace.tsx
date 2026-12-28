@@ -11,7 +11,7 @@ import { api } from "../lib/api";
 import SellerOfferDelivery from "./SellerOfferDelivery";
 import type { ProposalSuggestions, SellerProposal } from "./sellerProposalModel";
 
-export default function SellerProposalWorkspace({ row, suggestedPrice, editable, crmPropertyId }: { row: Deal; suggestedPrice: number; editable: boolean; crmPropertyId?: string }) {
+export default function SellerProposalWorkspace({ row, suggestedPrice, editable, crmPropertyId, onDraftReady, onDeliveryStatus }: { row: Deal; suggestedPrice: number; editable: boolean; crmPropertyId?: string; onDraftReady?: (ready:boolean)=>void; onDeliveryStatus?: (status:string|null)=>void }) {
   const { role, organizationId, organizations } = useAuth();
   const organizationName = organizations.find(membership => membership.organization_id === organizationId)?.organizations?.name?.trim();
   const permitted = editable && canManageAcquisition(role);
@@ -52,6 +52,8 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
   const source = safeListingLink(row.listing_source_url);
   const link = source ?? safeListingLink(row.listing_search_url);
   const proposal = buildSellerProposal(draft);
+  const draftReady=Boolean(permitted&&proposal&&draft.sender.trim()&&verified&&proposalEmail(recipient)&&!crmLoading&&!crm?.failed&&!emailRestricted);
+  useEffect(()=>{onDraftReady?.(draftReady);if(!draftReady)onDeliveryStatus?.(null);},[draftReady,onDraftReady,onDeliveryStatus]);
   const mailto = verified && permitted && !crmLoading && !emailRestricted ? sellerProposalMailto(recipient, draft) : null;
   function update<K extends keyof SellerProposal>(key: K, value: SellerProposal[K]) {
     if (key === "price") priceEdited.current = true;
@@ -171,7 +173,7 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
             {mailto && <a className="scanner-primary" href={mailto}>Open email draft</a>}
           </div>
           <p className="scanner-muted">To open your email app, verify the recipient and provide a valid single email address. Your email app will still require you to review and send the message yourself.</p>
-          <SellerOfferDelivery key={crmPropertyId ?? "unsaved"} propertyId={crmPropertyId} proposal={proposal} recipient={recipient} recipientName={draft.recipientName} verified={verified && !crmLoading && !crm?.failed} contacts={contacts} restricted={emailRestricted} />
+          <SellerOfferDelivery onDeliveryStatus={onDeliveryStatus} key={crmPropertyId ?? "unsaved"} propertyId={crmPropertyId} proposal={proposal} recipient={recipient} recipientName={draft.recipientName} verified={verified && !crmLoading && !crm?.failed} contacts={contacts} restricted={emailRestricted} />
         </> : <p>Enter a positive proposed price to create a draft. The modeled price button is a starting assumption only, not an accepted seller price.</p>}
         <p role="status">{status}</p>
       </details>
