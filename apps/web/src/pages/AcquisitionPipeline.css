@@ -23,3 +23,10 @@
 .pipeline-card details[open] > summary::before {content:"▾";}
 .pipeline-legacy-list > a > div {background:var(--pi-panel,#fff)!important;border:1px solid var(--scanner-border);}
 .pipeline-legacy-list > a > div > p:last-child span {color:var(--pi-warning,#854800)!important;}
+.pipeline-next-action{padding:10px 12px;border:1px solid var(--scanner-border);border-radius:8px;margin:10px 0 14px;background:var(--scanner-light);color:var(--scanner-ink);overflow-wrap:anywhere}
+.pipeline-next-action p{margin:4px 0}
+.pipeline-next-action .pipeline-action-text{font-weight:600}
+.pipeline-next-action small{display:block;font-size:.76rem;opacity:.85}
+.pipeline-quick-filters{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.pipeline-quick-filters button{min-height:38px;max-width:100%;white-space:normal}
+@media(max-width:620px){.pipeline-quick-filters button{flex:1 1 min(45%,170px)}.pipeline-tools .wholesale-field{flex-basis:100%}}

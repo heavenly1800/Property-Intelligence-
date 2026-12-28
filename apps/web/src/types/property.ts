@@ -138,7 +138,10 @@ export type Property = {
   workflow?: BackendWorkflow;
   workflow_stage?: WorkflowStage;
   crm_assigned_to?: string;
-  next_follow_up?: string;
+  next_follow_up?: string | null;
+  open_task_count?: number;
+  undated_task_count?: number;
+  next_task_title?: string | null;
   has_overdue?: boolean;
   primary_seller_name?: string;
 };

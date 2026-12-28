@@ -11,3 +11,20 @@
 .deal-packet-controls{border-top:1px solid var(--scanner-border,#d7e4e6);padding-top:16px;margin-top:20px}
 .buyer-packet-preview{border:1px solid var(--scanner-border,#d7e4e6);padding:12px;margin-block:14px;border-radius:8px}
 .deal-packet-approval{display:flex;gap:8px;align-items:flex-start;margin:12px 0}
+/* Compact decision table: keep the metric label visible as deal columns scroll. */
+.deal-comparison-results{border:1px solid var(--scanner-border,#d7e4e6);border-radius:8px;overscroll-behavior-x:contain}
+.deal-comparison-results table{min-width:0;table-layout:auto;margin:0}
+.deal-comparison-results th,.deal-comparison-results td{min-width:145px;font-size:.86rem;padding:9px;vertical-align:top}
+.deal-comparison-results thead th{position:relative;min-width:145px}
+.deal-comparison-results tbody th,.deal-comparison-results thead th:first-child{position:sticky;left:0;z-index:1;min-width:150px;width:150px;background:var(--scanner-light,#edf5f4);color:var(--scanner-ink,#163b45)}
+.deal-comparison-results td strong,.deal-comparison-results td small{display:block;line-height:1.4}
+.deal-comparison-results td small{margin-top:4px;opacity:.85}
+.deal-comparison-results tbody tr:nth-child(6) td,.deal-comparison-results tbody tr:nth-child(7) td{font-variant-numeric:tabular-nums}
+.deal-compare-caption{text-align:left;padding:8px 10px;font-size:.78rem;opacity:.85}
+.deal-compare-excluded{font-weight:700;color:var(--scanner-ink,#163b45);text-decoration:underline}
+.deal-compare-scroll-hint{font-size:.8rem;opacity:.85;margin:8px 0 0}
+@media(max-width:600px){
+ .deal-comparison-results th,.deal-comparison-results td,.deal-comparison-results thead th{min-width:120px;padding:8px;font-size:.79rem}
+ .deal-comparison-results tbody th,.deal-comparison-results thead th:first-child{min-width:110px;width:110px;max-width:110px}
+ .deal-compare-select label{align-items:flex-start}
+}

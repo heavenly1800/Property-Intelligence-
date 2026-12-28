@@ -8,5 +8,5 @@ export type Activity={activity_id:string;property_id:string;activity_type:string
 export type WorkflowHistory={history_id:string;property_id:string;from_stage?:WorkflowStage;to_stage:WorkflowStage;reason?:string;changed_by?:string;changed_at:string};
 export type WorkflowState={property_id:string;current_stage:WorkflowStage;assigned_to?:string};
 export type SentOffer={sent_offer_id:string;property_id:string;offer_analysis_id?:string;contact_id?:string;offer_amount:number;sent_at:string;delivery_method?:string;expiration_at?:string;status:string;response_notes?:string;created_at:string;updated_at:string};
-export type PropertyCrmSummary={current_stage:WorkflowStage;assigned_to?:string;next_follow_up?:string;has_overdue:boolean;primary_seller_name?:string};
+export type PropertyCrmSummary={current_stage:WorkflowStage;assigned_to?:string;next_follow_up?:string|null;has_overdue:boolean;open_task_count?:number;undated_task_count?:number;next_task_title?:string|null;primary_seller_name?:string};
 export type CrmDashboard={leads_by_stage:Record<WorkflowStage,number>;overdue_tasks:number;due_today:number;due_this_week:number;under_contract:number;offers_sent:number;follow_ups_needed:number;property_summaries:Record<string,PropertyCrmSummary>};

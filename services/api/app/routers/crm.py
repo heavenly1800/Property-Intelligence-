@@ -1,12 +1,13 @@
 from datetime import datetime,timezone,timedelta
 from fastapi import APIRouter,HTTPException
-from app.core.auth import require_permission
+from app.core.auth import require_permission,has_permission
 from app.infrastructure.database.crm_repository import CrmRepository
 from app.infrastructure.database.property_repository import PropertyRepository
 from app.schemas.crm import WORKFLOW_STAGES,ContactInput,ContactPatch,DeadlineInput,DeadlinePatch,NoteInput,NotePatch,SentOfferInput,SentOfferPatch,StageChange,TaskInput,TaskPatch
 from app.services.crm_service import CrmService
 from app.services.pipeline_task_service import create_pipeline_task
 from app.schemas.pipeline_task import PipelineTaskInput
+from app.services.crm_pipeline_summary import summarize_follow_ups, task_due
 
 router=APIRouter(tags=["Acquisition CRM"])
 
@@ -96,17 +97,23 @@ async def update_sent_offer(property_id:str,sent_offer_id:str,request:SentOfferP
 
 @router.get("/crm/dashboard")
 async def crm_dashboard():
- properties=PropertyRepository.get_all(); tasks=CrmRepository.all("tasks"); contacts=CrmRepository.all("contacts")
+ actor=require_permission("crm.read")
+ if not actor.organization_id:raise HTTPException(403,"A selected organization is required.")
+ # Repositories use the request-scoped RLS client. Keep explicit tenant and
+ # property checks at aggregation as defense against mixed rows or future reuse.
+ properties=[p for p in PropertyRepository.get_all() if p.get("organization_id")==actor.organization_id]
+ ids={p["property_id"] for p in properties}
+ def belonging(rows):return [r for r in rows if r.get("organization_id")==actor.organization_id and r.get("property_id") in ids]
+ tasks=belonging(CrmRepository.all("tasks")); contacts=belonging(CrmRepository.all("contacts"))
  now=datetime.now(timezone.utc); today=now.date(); week=today+timedelta(days=7)
  open_tasks=[x for x in tasks if x.get("status") not in ("completed","cancelled")]
- due_dates=[]
- for task in open_tasks:
-  try: due_dates.append((task,datetime.fromisoformat(str(task.get("due_at")).replace("Z","+00:00"))))
-  except (ValueError,TypeError): pass
+ due_dates=[date for task in open_tasks if (date:=task_due(task.get("due_at"))) is not None]
  stages={stage:sum(1 for p in properties if (p.get("workflow_stage") or "NEW_LEAD")==stage) for stage in WORKFLOW_STAGES}
  summaries={}
+ include_title=has_permission("crm.manage")
  for prop in properties:
-  pid=prop["property_id"]; property_tasks=sorted((x for x in open_tasks if x["property_id"]==pid and x.get("due_at")),key=lambda x:x["due_at"])
+  pid=prop["property_id"]
+  property_tasks=[x for x in open_tasks if x["property_id"]==pid]
   primary=next((x for x in contacts if x["property_id"]==pid and x.get("is_primary")),None)
-  summaries[pid]={"current_stage":prop.get("workflow_stage") or "NEW_LEAD","assigned_to":prop.get("crm_assigned_to"),"next_follow_up":property_tasks[0].get("due_at") if property_tasks else None,"has_overdue":any(CrmService.is_overdue(x,now) for x in property_tasks),"primary_seller_name":" ".join(filter(None,[(primary or {}).get("first_name"),(primary or {}).get("last_name")])) or (primary or {}).get("company_name")}
- return {"leads_by_stage":stages,"overdue_tasks":sum(1 for x in open_tasks if CrmService.is_overdue(x,now)),"due_today":sum(1 for _,d in due_dates if d.date()==today),"due_this_week":sum(1 for _,d in due_dates if today<=d.date()<=week),"under_contract":stages["UNDER_CONTRACT"],"offers_sent":stages["OFFER_SENT"],"follow_ups_needed":len(open_tasks),"property_summaries":summaries}
+  summaries[pid]={"current_stage":prop.get("workflow_stage") or "NEW_LEAD","assigned_to":prop.get("crm_assigned_to"),**summarize_follow_ups(property_tasks,now,include_title),"primary_seller_name":" ".join(filter(None,[(primary or {}).get("first_name"),(primary or {}).get("last_name")])) or (primary or {}).get("company_name")}
+ return {"leads_by_stage":stages,"overdue_tasks":sum(d<now for d in due_dates),"due_today":sum(d.date()==today for d in due_dates),"due_this_week":sum(today<=d.date()<=week for d in due_dates),"under_contract":stages["UNDER_CONTRACT"],"offers_sent":stages["OFFER_SENT"],"follow_ups_needed":len(open_tasks),"property_summaries":summaries}

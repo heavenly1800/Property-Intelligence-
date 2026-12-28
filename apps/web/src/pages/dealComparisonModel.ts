@@ -1,12 +1,38 @@
+import { negotiationProfitWindow } from "./wholesaleAnalysisModel.ts";
 import type { SavedOpportunity, UnderwritingOutcome } from "./wholesaleAnalysisModel.ts";
+import { completeMoneyRange, validNegotiationRange } from "./wholesaleDealPresentationModel.ts";
+import type { MoneyRange } from "./wholesaleDealPresentationModel.ts";
+import { researchEntryComplete, type ResearchTopic } from "./wholesaleAcquisitionModel.ts";
 
+export const minCompare = 2;
 export const maxCompare = 4;
 const numberOrNull = (value:unknown):number|null => typeof value === "number" && Number.isFinite(value) ? value : null;
 const textOrNull = (value:unknown):string|null => typeof value==="string"&&value.trim()?value.trim().slice(0,300):null;
 export const compareMoney = (value:unknown) => numberOrNull(value)===null?"Unknown":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(value as number);
 export const comparePercent = (value:unknown) => numberOrNull(value)===null?"Unknown":`${(value as number).toFixed(1)}%`;
 function sourceDate(value:unknown) {
-  return typeof value==="string"&&/^\d{4}-\d{2}-\d{2}/.test(value)&&Number.isFinite(Date.parse(value)) ? value.slice(0,10) : "Unknown";
+  if(typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value) || !Number.isFinite(Date.parse(value))) return "Unknown";
+  const day=value.slice(0,10), timestamp=Date.parse(day+"T00:00:00Z");
+  return Number.isFinite(timestamp)&&new Date(timestamp).toISOString().slice(0,10)===day?day:"Unknown";
+}
+export function compareRange(value:MoneyRange|null) {
+  return !value?"Full range unavailable":value.low===value.high?compareMoney(value.low):`${compareMoney(value.low)} to ${compareMoney(value.high)}`;
+}
+/** The same 30-day cached-reference limit used by listed assignment underwriting.
+ * An observed date is not a live status check. Never call the provider here. */
+export function listingFreshness(value:unknown,today:string) {
+  const observed=sourceDate(value), current=sourceDate(today);
+  if(observed==="Unknown"||current==="Unknown") return {observed:"Unknown",label:"Last-seen date unknown; verify listing"};
+  const days=Math.round((Date.parse(current)-Date.parse(observed))/86400000);
+  if(days<0)return {observed:"Unknown",label:"Last-seen date invalid; verify listing"};
+  const dated=`${observed} · ${days===0?"today":`${days} day${days===1?"":"s"} ago`}`;
+  return {observed,label:days>30?`${dated} · Stale cached observation; recheck listing`:`${dated} · Cached observation; not a live check`};
+}
+function researchStatus(record:SavedOpportunity,topic:ResearchTopic) {
+  const entry=record.current_underwriting.research?.[topic];
+  if(entry?.status==="Conflicting evidence")return "Conflicting evidence; resolve";
+  if(entry&&typeof entry.finding==="string"&&typeof entry.reference==="string"&&researchEntryComplete(entry))return "User verified in saved research; check date not recorded";
+  return entry?.status==="Provisionally supported"?"Provisionally supported; not verified":"Not verified";
 }
 export function publicPacketSource(value:unknown) {
   if(typeof value!=="string")return null;
@@ -23,9 +49,13 @@ export function toggleCompare(selected:string[], id:string) {
 }
 function saleStatus(record:SavedOpportunity, today:string) {
   const row=record.market_snapshot.row, evidence=row.acquisition_evidence, screen=evidence?.auction_screen;
-  if(screen?.status==="auction"||evidence?.transactions?.some(t=>["auction","sheriff","tax"].includes(t.kind)&&t.certainty!=="negated"))return "Auction / bid sale; excluded";
+  if(screen?.status==="auction"||evidence?.transactions?.some(t=>["auction","sheriff","tax"].includes(t.kind)&&t.certainty!=="negated")||/listing text: (?:auction|starting bid|minimum bid)/i.test([row.flags,...(row.listing_anomalies??[]),...(evidence?.price_warnings??[]).map(w=>"listing text: "+w)].join("; ")))return "Auction / bid sale; excluded";
   if(screen?.status==="unavailable"||/^(?:off[ -]?market|inactive|pending|under contract|contingent|withdrawn|expired|sold|closed|cancelled|canceled)$/i.test(evidence?.listing_status?.trim()??""))return "Listing unavailable; excluded";
-  if(screen?.expires_on&&today>screen.expires_on)return "Sale evidence expired; verify again";
+  if(screen?.expires_on&&(sourceDate(screen.expires_on)==="Unknown"||today>screen.expires_on))return "Sale evidence expired; verify again";
+  const positive=evidence?.transactions?.filter(t=>t.certainty==="explicit"||t.certainty==="reported")??[];
+  const nonAssignable=positive.some(t=>t.kind==="non_assignable");
+  if(nonAssignable&&positive.some(t=>t.kind==="assignable"))return "Conflicting assignment terms; resolve";
+  if(nonAssignable)return "Reported non-assignable contract; excluded";
   const restricted=new Set(["auction","foreclosure","pre_foreclosure","foreclosure_unspecified","reo","sheriff","tax","short_sale","fractional","non_assignable"]);
   if(evidence?.transactions?.some(t=>restricted.has(t.kind)&&t.certainty!=="negated")||evidence?.price_warnings?.length||/foreclos\w*|auction|starting bid|minimum bid|bank[ -]owned|\breo\b|short[ -]sale|trustee.?s? sale/i.test([row.flags,evidence?.provider_listing_type,evidence?.listing_source,...(row.listing_anomalies??[])].join(" ")))return "Sale conditions require verification";
   if(screen?.status==="non_auction_reported")return "Regular sale reported; verify actual terms";
@@ -33,11 +63,31 @@ function saleStatus(record:SavedOpportunity, today:string) {
   return "Sale type unknown; verify actual terms";
 }
 export function comparisonRow(record:SavedOpportunity,today=new Date().toISOString().slice(0,10)){
-  const row=record.market_snapshot.row, central=record.current_underwriting.results.scenarios.central;
-  const cautious=record.current_underwriting.results.scenarios.conservative;
-  return {id:record.property_id,address:textOrNull(row.address)??"Address unavailable",market:[row.city??record.market_snapshot.city,row.state??record.market_snapshot.state].filter(Boolean).join(", ")||"Unknown",revision:record.version,savedAt:sourceDate(record.updated_at),listingSeen:sourceDate(row.listing_last_seen_at??record.original_listing.listing_last_seen_at),saleStatus:saleStatus(record,today),
-    asking:numberOrNull(row.asking_price),sellerPrice:numberOrNull(central?.negotiated_purchase_price),buyerPrice:numberOrNull(central?.buyer_acquisition_price),repair:numberOrNull(central?.rehab_cost),resale:numberOrNull(central?.resale_value),yourProfit:numberOrNull(central?.net_wholesale_income),cautiousYourProfit:numberOrNull(cautious?.net_wholesale_income),buyerProfit:numberOrNull(central?.investor_net_profit),cautiousBuyerProfit:numberOrNull(cautious?.investor_net_profit),buyerRoi:numberOrNull(central?.investor_roi_pct),evidence:textOrNull(row.comparable_evidence_quality??row.comp_quality)??"Unknown"};
+  const row=record.market_snapshot.row, scenarios=record.current_underwriting.results.scenarios, central=scenarios.central;
+  const cautious=scenarios.conservative, optimistic=scenarios.optimistic;
+  const assumptions=record.current_underwriting.assumptions;
+  const scenarioRange=(field:"net_wholesale_income"|"investor_net_profit"|"rehab_cost"|"resale_value")=>completeMoneyRange([cautious?.[field],central?.[field],optimistic?.[field]]);
+  const sale=saleStatus(record,today), screen=row.acquisition_evidence?.auction_screen;
+  const excluded=sale.includes("excluded");
+  // Mirror the analysis view's recommendation rather than conflating the
+  // suggested offer with the separate price actually tested in saved estimates.
+  const window=assumptions.strategy?.mode==="listed_assignment"&&assumptions.terms.assignment_fee==null&&central&&cautious
+    ? negotiationProfitWindow(assumptions.asking_price,assumptions.strategy.max_seller_discount_rate*100,assumptions.terms.target_fee,
+      assumptions.terms.own_cost,cautious.buyer_ceiling,central.buyer_ceiling):null;
+  const screenable=["Regular sale reported; verify actual terms","Likely regular sale; not confirmed"].includes(sale);
+  const recommended=screenable?(window?{recommended:window.sellerRecommended,low:window.sellerLow,high:window.sellerHigh}
+    :validNegotiationRange(central?.negotiation_range)?central.negotiation_range:null):null;
+  const freshness=listingFreshness(row.listing_last_seen_at??record.original_listing.listing_last_seen_at,today);
+  const sourceObserved=sourceDate(screen?.checked_on);
+  const sourceExpires=sourceDate(screen?.expires_on);
+  const saleCheckDate=sourceObserved!=="Unknown"&&sourceObserved<=today?sourceObserved:"Unknown";
+  const saleCheck= saleCheckDate!=="Unknown"?`Source checked ${saleCheckDate}${sourceExpires!=="Unknown"?` · ${sourceExpires<today?"Expired":"Expires"} ${sourceExpires}`:" · Expiration unknown"}`:"Source check date unknown";
+  const resaleBasis=assumptions.scenarios.central.valuation_basis==="manual_assumption"?"Manually entered resale assumption; not an appraisal":"Estimated from available comparable data; not a verified ARV";
+  return {id:record.property_id,address:textOrNull(row.address)??"Address unavailable",market:[row.city??record.market_snapshot.city,row.state??record.market_snapshot.state].filter(Boolean).join(", ")||"Unknown",revision:record.version,savedAt:sourceDate(record.updated_at),listingSeen:freshness.observed,listingFreshness:freshness.label,saleStatus:sale,saleCheck,excluded,
+    listingResearch:researchStatus(record,"Listing identity and status"),priceResearch:researchStatus(record,"Full purchase price"),termsResearch:researchStatus(record,"Transaction type"),assignmentResearch:researchStatus(record,"Contract assignability"),
+    asking:numberOrNull(row.asking_price),sellerPrice:numberOrNull(central?.negotiated_purchase_price),recommended, buyerPrice:numberOrNull(central?.buyer_acquisition_price),repair:numberOrNull(central?.rehab_cost),repairRange:scenarioRange("rehab_cost"),resale:numberOrNull(central?.resale_value),resaleBasis,resaleRange:scenarioRange("resale_value"),yourProfit:numberOrNull(central?.net_wholesale_income),yourProfitRange:scenarioRange("net_wholesale_income"),cautiousYourProfit:numberOrNull(cautious?.net_wholesale_income),buyerProfit:numberOrNull(central?.investor_net_profit),buyerProfitRange:scenarioRange("investor_net_profit"),cautiousBuyerProfit:numberOrNull(cautious?.investor_net_profit),buyerRoi:numberOrNull(central?.investor_roi_pct),evidence:textOrNull(row.comparable_evidence_quality??row.comp_quality)??"Unknown"};
 }
+export type ComparisonRow=ReturnType<typeof comparisonRow>;
 function sum(record:Record<string,number|null>|undefined) {
   if(!record||!Object.keys(record).length)return null;
   const values=Object.values(record);
