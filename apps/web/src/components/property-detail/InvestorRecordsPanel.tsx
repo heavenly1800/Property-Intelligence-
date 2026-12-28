@@ -11,7 +11,7 @@ const money = (value:number) => new Intl.NumberFormat("en-US",{style:"currency",
 type Result = {source:string; source_url:string; cache_fetched_at:string|null; records_reviewed:number; comparable_records:number; business_candidates:number; candidates:InvestorCandidate[]; activity?:SaleActivity; price_range:{low:number;high:number}; size_filter_applied:boolean; lookback_days:number; live_requests:number; buyer_verification:string};
 export type InvestorRecordMarket = ResearchMarket & {sqft?:number|null; zipCode?:string|null; county?:string|null; scanType?:ProviderPropertyType};
 
-export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onChooseBusiness?:(name:string)=>void;canReviewDeeds?:boolean;technicalView?:boolean}) {
+export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onChooseBusiness?:(name:string)=>void;canReviewDeeds?:boolean;technicalView?:boolean;onShortlist?:(name:string)=>void;savedBusinesses?:Set<string>;shortlistBusy?:boolean}) {
  const validated = researchMarket(market), propertyType = market.scanType ?? propertyTypes.find(type=>type===market.propertyType);
  const validPrice = typeof market.buyerPrice === "number" && Number.isFinite(market.buyerPrice) && market.buyerPrice > 0;
  const body = validated && propertyType && validPrice ? {...validated,property_type:propertyType,buyer_price:market.buyerPrice,sqft:typeof market.sqft==="number"&&market.sqft>0?market.sqft:null,zip_code:market.zipCode&&/^\d{5}$/.test(market.zipCode)?market.zipCode:null}:null;
@@ -57,6 +57,7 @@ export default function InvestorRecordsPanel(market: InvestorRecordMarket & {onC
     <p>Reported sale range {money(candidate.min_sale_price)}–{money(candidate.max_sale_price)} · median {money(candidate.median_sale_price)} · most recent {candidate.most_recent_sale}.</p>
     <InvestorDeedReview candidate={candidate} canReview={market.canReviewDeeds===true}/>
     <p className="scanner-muted">Current listed business owner; verify named grantee in official transfer records before treating as the purchaser.</p>
+    {market.onShortlist&&<button type="button" className="wholesale-button" disabled={market.shortlistBusy||market.savedBusinesses?.has(candidate.business_name)} onClick={()=>market.onShortlist?.(candidate.business_name)}>{market.savedBusinesses?.has(candidate.business_name)?"Saved to shortlist":"Save to deal shortlist"}</button>}
     {market.onChooseBusiness&&<button className="wholesale-button" type="button" onClick={()=>market.onChooseBusiness?.(candidate.business_name)}>Research and record this business</button>}
    </article>)}
    <p><a href="https://developers.rentcast.io/reference/property-data-schema" target="_blank" rel="noopener noreferrer">RentCast record fields and limitations ↗</a></p>

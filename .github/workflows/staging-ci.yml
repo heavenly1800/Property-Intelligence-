@@ -106,6 +106,8 @@ jobs:
           "${psql[@]}" < database/tests/029_wholesale_listing_refresh.sql
           "${psql[@]}" < database/migrations/030_add_seller_offer_email.sql
           "${psql[@]}" < database/tests/030_seller_offer_email.sql
+          "${psql[@]}" < database/migrations/031_add_deal_investor_shortlist.sql
+          "${psql[@]}" < database/tests/031_deal_investor_shortlist.sql
       - name: Verify concurrent saves and revisions
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}

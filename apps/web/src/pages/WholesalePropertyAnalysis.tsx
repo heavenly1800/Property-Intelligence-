@@ -194,6 +194,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   const [{ technicalView }] = useWholesaleMarket();
   const [proposalPrepared,setProposalPrepared]=useState(false);
   const [deliveryStatus,setDeliveryStatus]=useState<string|null>(null);
+  const [shortlistCount,setShortlistCount]=useState(0);
   const initial = useMemo(() => stored ? initialDraft(row, assumptions) : initialMatchedDraft(row, assumptions), [row, assumptions, stored]);
   const matchPrice = negotiatedProfitEstimate(row, assumptions)?.sellerRecommended ?? matchingNegotiationPrice(row, assumptions);
   const draft = notes?.draft ?? initial;
@@ -277,7 +278,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       </div></div>
       <div className="wholesale-workspace-actions"><WholesaleViewToggle />{actions}</div>
     </header>
-    {!technicalView&&<DealWorkflowRail row={row} notes={notes} saved={Boolean(crmPropertyId)} editable={editable} progress={{proposalPrepared,deliveryStatus}}/>}
+    {!technicalView&&<DealWorkflowRail row={row} notes={notes} saved={Boolean(crmPropertyId)} editable={editable} progress={{proposalPrepared,deliveryStatus,shortlistCount}}/>}
     {auctionStatus(row) === "likely_non_auction" && <p className="command-card wholesale-warning" role="status"><strong>Likely regular sale (not confirmed).</strong> A listing contact is named, and no auction or foreclosure signs were found. Confirm the full price, sale type and whether you may transfer the contract to a buyer before making an offer.</p>}
 
     <section className="command-card decision-panel" aria-labelledby="wholesale-summary" aria-busy={pending}>
@@ -450,7 +451,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
             </details>
           </> : <p>Enter usable assumptions to calculate financial scenarios.</p>}
         </section>}
-        <BuyerResearchPanel technicalView={technicalView} city={market.city} state={market.state} propertyType={row.property_type} buyerPrice={central?.buyer_acquisition_price} sqft={row.sqft} zipCode={row.zip_code} county={row.county} scanType={assumptions.property_type} />
+        <BuyerResearchPanel propertyId={crmPropertyId} onShortlistCount={setShortlistCount} technicalView={technicalView} city={market.city} state={market.state} propertyType={row.property_type} buyerPrice={central?.buyer_acquisition_price} sqft={row.sqft} zipCode={row.zip_code} county={row.county} scanType={assumptions.property_type} />
         <details className="command-card"><summary>Seller representation, recorded history and estimated proceeds</summary>
           <SellerNegotiationEvidence propertyId={row.property_id} city={market.city ?? row.city} state={market.state ?? row.state} county={row.county} propertyType={row.property_type ?? assumptions.property_type} sellerPrice={centralSeller} listingRepresentation={row.listing_representation} listingRepresentatives={Boolean(row.listing_contacts?.length)} />
         </details>

@@ -11,6 +11,7 @@ from app.core.settings import get_settings
 from app.infrastructure.database.supabase import service_supabase
 from app.routers.auth import router as auth_router
 from app.routers.buyers import router as buyers_router
+from app.routers.deal_investor_shortlist import router as shortlist_router
 from app.routers.communications import router as communications_router
 from app.routers.comparables import router as comparables_router
 from app.routers.crm import router as crm_router
@@ -32,7 +33,7 @@ from app.routers.seller_offer_email import router as seller_offer_email_router
 
 from app.routers.wholesale_scanner_router import cloud_scanner_enabled, router as wholesale_router
 
-ROUTERS = [wholesale_router, property_router, opportunity_router, intake_router, research_router, decision_router, buyers_router, media_router,
+ROUTERS = [wholesale_router, property_router, opportunity_router, intake_router, research_router, decision_router, buyers_router, shortlist_router, media_router,
            share_intake_router, repair_costs_router, comparables_router, strategy_analysis_router, seller_evidence_router, seller_proposal_router, seller_offer_email_router,
            offer_analysis_router, financing_router, crm_router, notifications_router, communications_router,
            auth_router]
