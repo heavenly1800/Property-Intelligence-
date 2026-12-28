@@ -37,6 +37,8 @@ class CrmServiceTest(unittest.TestCase):
    row=CrmService.record_sent_offer("PROP-001",{"offer_amount":570000,"offer_analysis_id":"o1"});self.assertEqual(row["offer_analysis_id"],"o1");activity.assert_called_once();prop.assert_not_called()
  def test_archived_properties_remain_in_dashboard_and_counts_are_correct(self):
   client=TestClient(app);now=datetime.now(timezone.utc);properties=[{"property_id":"p1","workflow_stage":"ARCHIVED"},{"property_id":"p2","workflow_stage":"UNDER_CONTRACT"},{"property_id":"p3","workflow_stage":"OFFER_SENT"}];tasks=[{"property_id":"p1","task_id":"t1","status":"open","due_at":(now-timedelta(days=1)).isoformat()},{"property_id":"p2","task_id":"t2","status":"open","due_at":(now+timedelta(hours=1)).isoformat()}]
+  org="00000000-0000-0000-0000-000000000001"
+  properties=[{**p,"organization_id":org} for p in properties];tasks=[{**t,"organization_id":org} for t in tasks]
   with patch("app.routers.crm.PropertyRepository.get_all",return_value=properties),patch("app.routers.crm.CrmRepository.all",side_effect=[tasks,[]]):
    data=client.get("/crm/dashboard").json();self.assertEqual(data["leads_by_stage"]["ARCHIVED"],1);self.assertEqual(data["under_contract"],1);self.assertEqual(data["offers_sent"],1);self.assertEqual(data["overdue_tasks"],1);self.assertIn("p1",data["property_summaries"])
  def test_required_routes_registered(self):

@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { getTasks, setTaskComplete, changeStage } from "../services/crmService";
 import type { FollowUpTask } from "../types/crm";
 import { workflowStageLabels, workflowStages, type Property, type WorkflowStage } from "../types/property";
-import { canManagePipeline, dueLabel, eligibleTaskMembers, localDateTimeToIso, memberLabel, pipelineGroups } from "./acquisitionPipelineModel";
+import { canManagePipeline, dueLabel, eligibleTaskMembers, localDateTimeToIso, memberLabel, pipelineGroups, followUpView } from "./acquisitionPipelineModel";
 import type { Member } from "../services/organizationService";
 import "./AcquisitionPipeline.css";
 
@@ -32,26 +32,31 @@ function TaskPanel({row,editable,members,userId,onChanged}:{row:Property;editabl
   {error&&<p role="alert" className="scanner-error">{error}</p>}
  </section>;
 }
-function PipelineCard({row,editable,members,userId,onChanged}:{row:Property;editable:boolean;members:Member[];userId?:string;onChanged:()=>void}) {
+function PipelineCard({row,role,editable,members,userId,onChanged,now}:{row:Property;role:string|null;editable:boolean;members:Member[];userId?:string;onChanged:()=>void;now:Date}) {
  const current=row.workflow_stage??"NEW_LEAD";
+ const followUp=followUpView(row,role,now);
  const [destination,setDestination]=useState<WorkflowStage>(current),[reason,setReason]=useState(""),[busy,setBusy]=useState(false),[open,setOpen]=useState(false),[message,setMessage]=useState("");
  useEffect(()=>{setDestination(current);},[current]);
  return <article className="command-card pipeline-card">
   <span className="scanner-classification">{workflowStageLabels[current]}</span>
   <h3><Link to={`/properties/${encodeURIComponent(row.property_id)}`}>{row.address||"Property"}</Link></h3><p className="scanner-muted">{[row.city,row.state].filter(Boolean).join(", ")}{row.property_type?` · ${row.property_type}`:""}</p>
-  <p className={row.has_overdue?"pipeline-overdue":"scanner-muted"}>{row.has_overdue?"Overdue follow-up · ":"Next follow-up · "}{dueLabel(row.next_follow_up)}</p>
+  <div className="pipeline-next-action">
+   <p className={`pipeline-status ${followUp.status==="overdue"?"pipeline-overdue":"scanner-muted"}`}><strong>{followUp.label}</strong>{followUp.due?` · ${followUp.due}`:""}</p>
+   <small>{followUp.kind}</small><p className="pipeline-action-text">{followUp.action}</p>
+   {followUp.count!==null&&<small>{followUp.count} open {followUp.count===1?"task":"tasks"}{followUp.undated?` · ${followUp.undated} need ${followUp.undated===1?"a date":"dates"}`:""}</small>}
+  </div>
   {editable&&<details><summary>Move deal</summary><form onSubmit={e=>{e.preventDefault();if(busy||destination===current)return;setBusy(true);setMessage("");void changeStage(row.property_id,destination,reason.trim()||"Stage manually recorded from deal board").then(()=>{setMessage("Stage recorded.");setReason("");onChanged();},e=>setMessage(e instanceof Error?e.message:"Stage update failed.")).finally(()=>setBusy(false));}}>
     <label className="wholesale-field">Record new stage<select value={destination} onChange={e=>setDestination(e.target.value as WorkflowStage)}>{workflowStages.map(stage=><option key={stage} value={stage}>{workflowStageLabels[stage]}</option>)}</select></label>
     <label className="wholesale-field">Reason or update (optional)<input maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
     <p className="scanner-muted">Record what has actually happened. Moving a deal does not send an offer, contact a seller, or sign a contract.</p>
     <button className="wholesale-button" disabled={busy||destination===current}>Save stage</button>{message&&<p role="status">{message}</p>}
   </form></details>}
-  <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>Follow-ups</summary>{open&&<TaskPanel row={row} editable={editable} members={members} userId={userId} onChanged={onChanged}/>}</details>
+  <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{open?"Hide follow-ups":editable?(followUp.count===0?"Set follow-up":"Manage follow-ups"):"View follow-ups"}</summary>{open&&<TaskPanel row={row} editable={editable} members={members} userId={userId} onChanged={onChanged}/>}</details>
  </article>;
 }
-export default function AcquisitionPipeline({properties,role,members,userId,showInactive,onChanged}:{properties:Property[];role:string|null;members:Member[];userId?:string;showInactive:boolean;onChanged:()=>void}) {
- const groups=pipelineGroups(properties);
+export default function AcquisitionPipeline({properties,role,members,userId,showInactive,onChanged,now=new Date()}:{properties:Property[];role:string|null;members:Member[];userId?:string;showInactive:boolean;onChanged:()=>void;now?:Date}) {
+ const groups=pipelineGroups(properties,now);
  return <div className="pipeline-board" aria-label="Acquisition pipeline">{groups.filter(g=>g.key!=="inactive"||showInactive||g.properties.length>0).map(group=><section className="pipeline-column" key={group.key} aria-labelledby={`pipeline-${group.key}`}><div className="pipeline-column-heading"><h2 id={`pipeline-${group.key}`}>{group.label}</h2><span>{group.properties.length}</span></div>
-   {group.properties.length?group.properties.map(row=><PipelineCard key={row.property_id} row={row} editable={canManagePipeline(role)} members={members} userId={userId} onChanged={onChanged}/>):<p className="pipeline-empty">No deals in this stage.</p>}
+   {group.properties.length?group.properties.map(row=><PipelineCard key={row.property_id} row={row} role={role} editable={canManagePipeline(role)} members={members} userId={userId} onChanged={onChanged} now={now}/>):<p className="pipeline-empty">No deals in this stage.</p>}
  </section>)}</div>;
 }

@@ -4,6 +4,7 @@ import type { Property } from "../../types/property";
 import { workflowStageLabels } from "../../types/property";
 import { listPropertyMedia } from "../../services/propertyMediaService";
 import { useAuth } from "../../context/AuthContext";
+import { followUpView } from "../../pages/acquisitionPipelineModel";
 import "./PropertyCard.css";
 
 type Props = {
@@ -15,7 +16,8 @@ export default function PropertyCard({
   property,
   hideZeroValues = false,
 }: Props) {
-  const { organizationId } = useAuth();
+  const { organizationId, role } = useAuth();
+  const followUp = followUpView(property, role);
   const scope = `${organizationId ?? ""}:${property.property_id}`;
   const [primaryImage, setPrimaryImage] = useState<{ scope: string; url: string }>();
   useEffect(() => {
@@ -67,11 +69,11 @@ export default function PropertyCard({
         <p>
           Next step:
           {" "}
-          {property.next_action ?? "Analyze"}
+          {property.open_task_count!==undefined||property.next_follow_up||property.has_overdue?followUp.action:property.next_action ?? "Review the saved deal"}
         </p>
         <p><strong>Stage:</strong> {workflowStageLabels[property.workflow_stage ?? "NEW_LEAD"]}</p>
         <p><strong>Primary seller:</strong> {property.primary_seller_name ?? "Not added"}</p>
-        <p><strong>Next follow-up:</strong> {property.next_follow_up ? new Date(property.next_follow_up).toLocaleString() : "Not scheduled"} {property.has_overdue && <span className="property-summary-overdue">· OVERDUE</span>}</p>
+        <p><strong>Follow-up:</strong> <span className={followUp.status==="overdue"?"property-summary-overdue":undefined}>{followUp.label}</span>{followUp.due?` · ${followUp.due}`:""}{followUp.count!==null?` · ${followUp.count} open tasks`:""}</p>
       </article>
     </Link>
   );
