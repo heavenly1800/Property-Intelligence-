@@ -42,3 +42,55 @@ test("no buyer packet export on excluded, unverified, expired, incomplete or inc
  ])assert.equal(packetCanExport(buildBuyerPacket({...record,market_snapshot:{...record.market_snapshot,row:{...record.market_snapshot.row,acquisition_evidence:evidence}}},"2026-12-19")),false);
  assert.equal(packetCanExport(buildBuyerPacket({...record,current_underwriting:{...record.current_underwriting,results:{scenarios:{central:{...central,buyer_acquisition_price:null},conservative:central,optimistic:central}}}},"2026-12-19")),false);
 });
+
+test("saved central estimates have complete min/max scenario ranges with negative and zero results preserved",()=>{
+ const row=comparisonRow(record,"2026-12-19");
+ assert.deepEqual(row.yourProfitRange,{low:5000,high:18000});
+ assert.deepEqual(row.buyerProfitRange,{low:-3000,high:56000});
+ assert.deepEqual(row.repairRange,{low:35000,high:35000});
+ assert.deepEqual(row.resaleRange,{low:250000,high:250000});
+ const incomplete=structuredClone(record); incomplete.current_underwriting.results.scenarios.optimistic.investor_net_profit=null;
+ const result=comparisonRow(incomplete,"2026-12-19"); assert.equal(result.buyerProfitRange,null); assert.equal(result.buyerProfit,45000);
+ const zero=structuredClone(record);zero.current_underwriting.results.scenarios.central.net_wholesale_income=0;
+ assert.equal(comparisonRow(zero,"2026-12-19").yourProfit,0);
+});
+
+test("recommended seller offer is not the tested price and is suppressed for incompatible sale terms",()=>{
+ const r=structuredClone(record);r.current_underwriting.results.scenarios.central.negotiation_range={low:80000,recommended:85000,high:90000};
+ assert.equal(comparisonRow(r,"2026-12-19").recommended.recommended,85000);
+ assert.equal(comparisonRow(r,"2026-12-19").sellerPrice,90000);
+ r.market_snapshot.row.acquisition_evidence.transactions=[{kind:"non_assignable",certainty:"explicit"}];
+ let row=comparisonRow(r,"2026-12-19");assert.ok(row.excluded);assert.equal(row.recommended,null);assert.equal(row.sellerPrice,90000);
+ r.market_snapshot.row.acquisition_evidence.transactions=[{kind:"non_assignable",certainty:"explicit"},{kind:"assignable",certainty:"reported"}];
+ row=comparisonRow(r,"2026-12-19");assert.match(row.saleStatus,/Conflicting/);assert.equal(row.recommended,null);
+ r.market_snapshot.row.acquisition_evidence.transactions=[];r.market_snapshot.row.listing_anomalies=["listing text: minimum bid"];
+ row=comparisonRow(r,"2026-12-19");assert.equal(row.excluded,true);assert.equal(row.recommended,null);
+});
+
+test("listed assignment starting price uses the shared solver window but profit ranges describe saved scenarios",()=>{
+ const r=structuredClone(record); const a=r.current_underwriting.assumptions;const result=r.current_underwriting.results.scenarios;
+ a.strategy={mode:"listed_assignment",max_seller_discount_rate:.25};a.asking_price=120000;
+ a.terms={assignment_fee:null,target_fee:10000,own_cost:1000}; result.conservative.buyer_ceiling=110000; result.central.buyer_ceiling=115000;
+ const row=comparisonRow(r,"2026-12-19");assert.deepEqual(row.recommended,{low:90000,high:104000,recommended:97000});
+ assert.equal(row.sellerPrice,90000);assert.equal(row.yourProfit,18000);assert.deepEqual(row.yourProfitRange,{low:5000,high:18000});
+});
+
+test("date and verification must be separately observed, never inferred from model or partial note",()=>{
+ const r=structuredClone(record);
+ r.market_snapshot.row.acquisition_evidence.auction_screen={status:"non_auction_reported",checked_on:"2026-12-15",expires_on:"2026-12-25"};
+ r.current_underwriting.research={
+  "Listing identity and status":{status:"Verified by user",finding:"private finding",reference:"private source"},
+  "Full purchase price":{status:"Verified by user",finding:"stale guess",reference:""},
+  "Transaction type":{status:"Conflicting evidence",finding:"private disagreement",reference:"private source"},
+  "Contract assignability":{status:"Provisionally supported",finding:"",reference:""},
+ };
+ let row=comparisonRow(r,"2026-12-19");
+ assert.match(row.listingFreshness,/2 days ago.*not a live check/);
+ assert.match(row.saleCheck,/Source checked 2026-12-15.*Expires 2026-12-25/);
+ assert.match(row.listingResearch,/User verified.*date not recorded/);assert.equal(row.priceResearch,"Not verified");
+ assert.match(row.termsResearch,/Conflicting/);assert.match(row.assignmentResearch,/not verified/);
+ assert.ok(!JSON.stringify(row).includes("private finding"));assert.ok(!JSON.stringify(row).includes("private source"));
+ row=comparisonRow(r,"2027-01-19");assert.match(row.listingFreshness,/Stale cached/);assert.match(row.saleStatus,/expired/);assert.equal(row.recommended,null);
+ r.market_snapshot.row.listing_last_seen_at="2026-12-31";row=comparisonRow(r,"2026-12-19");assert.equal(row.listingSeen,"Unknown");assert.match(row.listingFreshness,/invalid/);
+ r.market_snapshot.row.listing_last_seen_at="2026-02-30";assert.match(comparisonRow(r,"2026-12-19").listingFreshness,/unknown/i);
+});
