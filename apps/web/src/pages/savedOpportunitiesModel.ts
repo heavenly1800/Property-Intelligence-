@@ -1,3 +1,4 @@
+import { listingFreshness } from "./wholesaleCacheInventory.ts";
 import type { AcquisitionEvidence } from "./wholesaleAcquisitionModel";
 
 export type SavedOpportunitySummary = {
@@ -14,6 +15,8 @@ export type SavedOpportunitySummary = {
   evidence_quality: string | null;
   listing_anomalies: string[] | null;
   listing_verification: AcquisitionEvidence | null;
+  listing_last_seen_at?: string | null;
+  original_listing_last_seen_at?: string | null;
   financial_verification: string | null;
 };
 
@@ -36,4 +39,10 @@ export function filterSaved(rows: SavedOpportunitySummary[], address: string, ma
     && (!strategy || savedStrategy(row) === strategy))
     .sort((a, b) => (newest ? 1 : -1) * (Date.parse(b.updated_at) - Date.parse(a.updated_at))
       || a.property_id.localeCompare(b.property_id));
+}
+
+export function savedListingFreshness(row:SavedOpportunitySummary,now=Date.now()) {
+  // The snapshot timestamp is distinct from underwriting edit time. Older
+  // responses/records may lack it; only the actual original provider date is a fallback.
+  return listingFreshness(row.listing_last_seen_at??row.original_listing_last_seen_at,now);
 }

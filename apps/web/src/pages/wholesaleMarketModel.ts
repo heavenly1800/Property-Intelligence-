@@ -2,6 +2,7 @@ import type { Deal, ScanResult, ScenarioName } from "./wholesaleAnalysisModel.ts
 import { minimumIncomeMatchPercent, preferredSellerPrice } from "./wholesaleAnalysisModel.ts";
 import { assessAcquisition, auctionStatus, isScreenableSale, defaultExclusions, negotiationWithinPreference } from "./wholesaleAcquisitionModel.ts";
 import type { Exclusion } from "./wholesaleAcquisitionModel.ts";
+import { listingFreshness } from "./wholesaleCacheInventory.ts";
 
 import { conditionPriority, matchesCondition, type ConditionFilter, type ReviewedConditionLookup } from "./wholesaleConditionModel.ts";
 
@@ -52,7 +53,7 @@ export const defaultFilters: MarketFilters = { category: "", address: "", eviden
 export const newWholesaleScanFilters: MarketFilters = { ...defaultFilters, condition: "exclude_renovated", sort: "condition" };
 
 export function reviewFlag(row: Deal) {
-  return row.category === "Verification required" || evidenceQuality(row) === "weak" || Boolean(row.listing_anomalies?.length) ||
+  return listingFreshness(row.listing_last_seen_at).stale || row.category === "Verification required" || evidenceQuality(row) === "weak" || Boolean(row.listing_anomalies?.length) ||
     /extreme asking price|listing text:/.test(row.flags ?? "");
 }
 

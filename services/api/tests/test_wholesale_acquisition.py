@@ -33,6 +33,8 @@ class SavedOpportunityListTest(unittest.TestCase):
         self.assertEqual([call.args for call in ordered.range.call_args_list], [(0, 99), (100, 199)])
         self.assertIn("property:properties!inner(address,city,state,workflow_stage)",
                       client.table.return_value.select.call_args.args[0])
+        self.assertIn("listing_last_seen_at:market_snapshot->row->>listing_last_seen_at", client.table.return_value.select.call_args.args[0])
+        self.assertIn("original_listing_last_seen_at:original_listing->>listing_last_seen_at", client.table.return_value.select.call_args.args[0])
         service_client.table.assert_not_called()
 
     def test_list_requires_crm_read_and_uses_authorized_organization(self):

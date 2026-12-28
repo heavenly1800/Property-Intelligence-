@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {dealWorkflow} from "../src/pages/dealWorkflowModel.ts";
 import {diligenceItems} from "../src/pages/wholesaleAcquisitionModel.ts";
-const row={address:"Fixture",acquisition_evidence:{auction_screen:{status:"likely_non_auction"},transactions:[],price_warnings:[]}};
+const row={address:"Fixture",listing_last_seen_at:new Date().toISOString(),acquisition_evidence:{auction_screen:{status:"likely_non_auction"},transactions:[],price_warnings:[]}};
 const progress={proposalPrepared:false,deliveryStatus:null};
 const check={status:"Verified by user",finding:"Reviewed current terms",reference:"Fixture source"};
 const sale={"Listing identity and status":check,"Full purchase price":check,"Transaction type":check};

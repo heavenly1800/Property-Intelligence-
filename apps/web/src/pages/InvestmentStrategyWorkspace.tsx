@@ -1,3 +1,5 @@
+import { listingFreshness } from "./wholesaleCacheInventory";
+import { auctionStatus } from "./wholesaleAcquisitionModel";
 import { useState } from "react";
 import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { usd, safeListingLink } from "./wholesaleAnalysisModel";
@@ -28,7 +30,9 @@ export default function InvestmentStrategyWorkspace({ rows, mode, assumptions, m
     </div>
     {!visible.length && <p className="command-card">No listings match these price or address filters. Clear the scored-only filter to see missing inputs.</p>}
     <div className="scanner-cards">{visible.slice(currentPage * 12, (currentPage + 1) * 12).map(({ row, key, values, analysis }) => <article className="command-card scanner-card" key={key}>
-      <div className="scanner-card-heading"><span className="scanner-classification">{analysis.score == null ? "Unscored" : `${analysis.score}/100 target fit`}</span><h3>{row.address}</h3><p>{row.property_type ?? "Property type unavailable"} · Asking {usd(row.asking_price)}</p></div>
+      <div className="scanner-card-heading"><span className="scanner-classification">{analysis.score == null ? "Unscored" : `${analysis.score}/100 target fit`}</span><h3>{row.address}</h3><p>{row.property_type ?? "Property type unavailable"} · Saved asking {usd(row.asking_price)}</p></div>
+      <p className={listingFreshness(row.listing_last_seen_at).stale?"wholesale-warning":"scanner-muted"}>{listingFreshness(row.listing_last_seen_at).label} · {listingFreshness(row.listing_last_seen_at).stale?"Historical estimates; recheck price and availability.":"Cached listing, not live availability."}</p>
+      {auctionStatus(row)==="likely_non_auction"&&<p className="scanner-muted">Likely regular sale; not confirmed.</p>}
       {analysis.score != null ? <dl className="scanner-card-metrics"><div><dt>{mode === "flip" ? "Estimated profit" : "Yearly income after expenses (no loan)"}</dt><dd>{usd(analysis.profit)}</dd></div><div><dt>{mode === "flip" ? "Modeled return" : "Yearly return (no loan)"}</dt><dd>{analysis.returnRate?.toFixed(1)}%</dd></div>{analysis.monthly != null && <div><dt>Monthly income after expenses (no loan)</dt><dd>{usd(analysis.monthly)}</dd></div>}{technical && <div><dt>Total cost basis</dt><dd>{usd(analysis.basis)}</dd></div>}</dl> : <p>Needs: {analysis.missing.join(" · ")}</p>}
       <details><summary>Enter your estimated costs and income</summary><form onSubmit={event => { event.preventDefault(); onApply(key, drafts[key] ?? values); setPage(0); }}><div className="wholesale-fields">
         {field(key, drafts[key] ?? values, "purchase", "Estimated purchase price ($)", usd(row.asking_price))}

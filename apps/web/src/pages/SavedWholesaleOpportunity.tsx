@@ -63,6 +63,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
   </main>;
 
   const market = record.market_snapshot;
+  const listingRow={...market.row,listing_last_seen_at:market.row.listing_last_seen_at??record.original_listing.listing_last_seen_at};
   if (!isScreenableSale(market.row)) return <main className="acquisition-workspace wholesale-workspace">
     <Link to={savedOpportunitiesPath}>Saved Opportunities</Link>
     <h1>Saved deal: check sale type</h1><p>{market.row.address}</p>
@@ -72,7 +73,7 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
     || JSON.stringify(notes.checked) !== JSON.stringify(record.checklist)
     || JSON.stringify(notes.research ?? {}) !== JSON.stringify(record.current_underwriting.research ?? {});
 
-  return <WholesalePropertyAnalysis row={market.row} market={market} comps={market.comparables}
+  return <WholesalePropertyAnalysis row={listingRow} market={market} comps={market.comparables}
     assumptions={market.underwriting_inputs ?? scanAssumptions(scannerDefaults)} notes={notes}
     updateNotes={update => setNotes(update)} stored={record.current_underwriting} editable={editable} crmPropertyId={propertyId}
     actions={<>

@@ -3,31 +3,51 @@ import { api } from "../lib/api";
 import { hypotheticalDraft, optimizationMoney, optimizationShortfall, optimizationThreshold, percent, scenarioNames, usd } from "./wholesaleAnalysisModel";
 import type { Optimization, UnderwritingDraft, UnderwritingResult, RepairEstimateEvidence } from "./wholesaleAnalysisModel";
 import { StrategyResults } from "./WholesaleStrategy";
+import { claimSourceLabel, repairBreakdown, repairClaimPresentation, repairEvidenceSummary } from "./repairEvidenceModel";
 
-export function RepairSourceExplanation({ evidence, technical = false }: { evidence: RepairEstimateEvidence; technical?: boolean }) {
-  if (evidence.description_available === undefined) return <>
-    <p>{evidence.profile} · {evidence.effective_date}</p><p>{evidence.basis}</p>
-  </>;
-  const priced = evidence.listing_repair_claims ?? [];
-  const unknown = evidence.unpriced_or_unquantified_claims ?? [];
-  return <>
-    <p>{!evidence.description_available ? "No listing description was available. We estimated a general repair budget." : !priced.length && !unknown.length ?
-      "The listing does not describe specific repairs. We still include a general repair budget." : "The listing describes the following work. These statements have not been verified:"}</p>
-    {priced.length > 0 && <ul>{priced.map((item,index) => <li key={index}>
-      {item.observation}: {item.estimated_allowance == null ? "Quote needed" : usd(item.estimated_allowance)}
-      {item.additional_allowance === 0 && item.estimated_allowance != null ? " (already included in the general budget)" : ""}
-      {item.quantity == null && item.estimated_allowance != null ? " (minimum cost only; amount of work unknown)" : ""}
-      {technical && item.basis && <small> · {item.basis}</small>}
-    </li>)}</ul>}
-    {unknown.length > 0 && <p><strong>Needs checking:</strong> {unknown.map(item => item.observation).filter((value,index,all)=>all.indexOf(value)===index).join("; ")}.</p>}
-    {evidence.planning_allowance != null && <p>General repair budget: {usd(evidence.planning_allowance)}
-      {evidence.additional_allowance ? ` + ${usd(evidence.additional_allowance)} for extra listed work` : ""}
-      {evidence.repair_contingency_cost ? ` + ${usd(evidence.repair_contingency_cost)} for unexpected repair costs` : ""}.</p>}
-    <p>Cost source: {evidence.profile} ({evidence.rate_profile_match ?? "rate source unknown"}), {evidence.effective_date}. These are estimated material and labor costs, not confirmed contractor quotes.</p>
-    {technical && <p>{evidence.rate_source}</p>}
-    {evidence.scope_verification_required && <p className="wholesale-warning">Some repairs may cost more than this estimate. Confirm the work and get quotes before making an offer.</p>}
-    {evidence.bathroom_count_assumed && <p>One bathroom was assumed because the listing did not give a count.</p>}
-  </>;
+export function RepairEvidenceOverview({evidence,allowance}:{evidence:RepairEstimateEvidence|undefined;allowance?:number|null}) {
+  const summary=repairEvidenceSummary(evidence,allowance);
+  return <div className="repair-evidence-overview">
+    <p><strong>{summary.coverage}.</strong> No physical inspection confirmed by this source.</p>
+    <p className="scanner-muted">{summary.source} · Cost data dated {summary.date}.</p>
+    {summary.requiresReview&&<p className="wholesale-warning">Repair scope or pricing still needs checking. Missing information does not mean no repairs.</p>}
+  </div>;
+}
+
+export function RepairSourceExplanation({ evidence, allowance, technical = false }: { evidence: RepairEstimateEvidence; allowance?:number|null; technical?: boolean }) {
+  const summary=repairEvidenceSummary(evidence,allowance);
+  const costs=repairBreakdown(evidence,allowance);
+  const claims=Array.isArray(evidence.listing_repair_claims)?evidence.listing_repair_claims:[];
+  const unknown=Array.isArray(evidence.unpriced_or_unquantified_claims)?evidence.unpriced_or_unquantified_claims:[];
+  const deduped=[...new Map(unknown.map(item=>[JSON.stringify([item.category,item.observation,item.reason]),item])).values()];
+  const money=(value:number|null)=>value===null?"Unknown":usd(value);
+  return <div className="repair-evidence-detail">
+    <p>Source coverage: {summary.descriptionFields.length?summary.descriptionFields.join(", ") : evidence.description_available===false?"No description fields supplied":"Specific description fields not recorded"}. Listing statements are unverified, not a contractor scope.</p>
+    {claims.length>0&&<><h4>Work mentioned in the listing</h4><ul className="repair-evidence-claims">{claims.map((item,index)=>{
+      const claim=repairClaimPresentation(item);
+      return <li key={index}>
+        <strong>“{item.observation}”</strong> · {claim.source}<br/>
+        {claim.quantity}. <strong>{claim.estimate}</strong>. {claim.added}.
+        {claim.unitRate&&<small>{claim.unitRate}.</small>}{technical&&item.basis&&<small>{item.basis}.</small>}
+      </li>;
+    })}</ul></>}
+    {deduped.length>0&&<><h4>What still needs a quote or measurement</h4><ul className="repair-evidence-claims">{deduped.map((item,index)=><li key={index}><strong>“{item.observation}”</strong> · {claimSourceLabel(item.source)}<br/>{item.reason||"Extent or matching rate not recorded."}</li>)}</ul><p className="scanner-muted">Some checks overlap the work above. A minimum allowance or missing price is not a full repair budget.</p></>}
+    <h4>How the original screening amount was built</h4>
+    <dl className="deal-cost-breakdown repair-evidence-breakdown">
+      <div><dt>General cosmetic-refresh planning budget</dt><dd>{money(costs.base)}</dd></div>
+      <div><dt>Extra described work not already covered</dt><dd>{money(costs.extra)}</dd></div>
+      <div><dt>Repair contingency{costs.reserveRate!==null? ` (${(costs.reserveRate*100).toLocaleString("en-US",{maximumFractionDigits:1})}%)`:""}</dt><dd>{money(costs.reserve)}</dd></div>
+      {costs.rounding!==null&&costs.rounding>.02&&<div><dt>Rounding</dt><dd>{money(costs.rounding)}</dd></div>}
+      <div><dt>Original screening allowance</dt><dd><strong>{money(costs.total)}</strong></dd></div>
+    </dl>
+    <p className="scanner-muted">{costs.base!==null?"The general amount assumes a cosmetic refresh using reported size and bathrooms, not that these repairs were observed.":"The original general budget breakdown is not recorded; no property-specific repair scope can be inferred."} {costs.listedClaimTotal!==null&&claims.some(item=>item.estimated_allowance!=null)?`Priced description claims totaled ${money(costs.listedClaimTotal)} before repair contingency; do not add that total again.`:"Unknown or unpriced claims are not a $0 quote."} Buyer project contingency, if enabled, is separate.</p>
+    {costs.inconsistent&&<p className="wholesale-warning">Saved total and listed components do not fully reconcile; the amount may be capped or adjusted. Review the original assumptions before relying on them.</p>}
+    <p><strong>Cost profile:</strong> {evidence.profile||"Unknown"} · {summary.source} · Effective {summary.date}. Combined material and labor allowances, not live quotes or independently checked prices.</p>
+    {technical&&evidence.rate_source&&<p>Recorded rate source: {evidence.rate_source}</p>}
+    {(technical||evidence.description_available===undefined)&&evidence.basis&&<details><summary>Original calculation notes</summary><p>{evidence.basis}</p></details>}
+    {evidence.bathroom_count_assumed&&<p>One bathroom was assumed because the listing did not give a count.</p>}
+    <p className="wholesale-warning">Hidden structural/mechanical work, permits, unseen rooms and actual contractor costs are not confirmed. Obtain a property-specific budget before relying on an offer.</p>
+  </div>;
 }
 
 const criteriaLabels: Record<string, string> = {

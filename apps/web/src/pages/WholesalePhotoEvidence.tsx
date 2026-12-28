@@ -6,7 +6,7 @@ import type { PropertyConditionSummary } from "../types/propertyMedia";
 import { photoRepairRange, type PhotoRepairRange } from "./wholesalePhotoEvidenceModel";
 import "./WholesalePhotoEvidence.css";
 
-const money = (value: number) => value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const money = (value: number | null | undefined) => typeof value==="number"&&Number.isFinite(value)?value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }):"Unknown";
 
 export default function WholesalePhotoEvidence({ propertyId, editable, applyEstimate, currentRepairEstimate }: {
   propertyId: string;
@@ -46,7 +46,7 @@ export default function WholesalePhotoEvidence({ propertyId, editable, applyEsti
   const range = photoRepairRange(visibleSummary);
   return <section className="command-card wholesale-photo-evidence" id="property-photo-evidence" aria-label="Photo evidence and repair estimate">
     <h2>Estimate repair costs from photos</h2>
-    <p>Add property photos you took or have permission to reuse. AI identifies visible repairs, then the price estimate uses local or regional material and labor assumptions. It cannot see hidden damage or replace a professional inspection.</p>
+    <p>Add property photos you took or have permission to reuse. AI identifies visible repairs, then the price estimate uses a matched or fallback material and labor allowance when available. It cannot see hidden damage or replace a professional inspection.</p>
     <details open>
       <summary>{editable ? "Add and analyze property photos" : "View property photos"}</summary>
       <PropertyMediaGallery key={scope} propertyId={propertyId} editable={editable} compact onConditionBusyChange={setGalleryBusy} />
@@ -56,11 +56,12 @@ export default function WholesalePhotoEvidence({ propertyId, editable, applyEsti
       {typeof currentRepairEstimate === "number" && Number.isFinite(currentRepairEstimate) && <p>Current modeled repair budget: <strong>{money(currentRepairEstimate)}</strong></p>}
       {busy ? <p role="status">Updating photo evidence…</p> : error ? <p role="alert" className="wholesale-warning">{error}</p> : !range || !visibleSummary ?
         <p>Analyze a photo to see repair estimates here. Until you apply an estimate, the current repair budget stays unchanged.</p> : <>
-          <p>Based on {visibleSummary.analyzed_photo_count} analyzed photo{visibleSummary.analyzed_photo_count === 1 ? "" : "s"} · {visibleSummary.regional_profile_name || "Regional fallback"}{visibleSummary.cost_assumption_effective_date ? ` · Cost data dated ${visibleSummary.cost_assumption_effective_date}` : ""}.</p>
+          <p>Based on {visibleSummary.analyzed_photo_count} analyzed photo{visibleSummary.analyzed_photo_count === 1 ? "" : "s"} · {visibleSummary.regional_profile_name || "Cost profile not recorded"}{visibleSummary.cost_assumption_effective_date ? ` · Cost data dated ${visibleSummary.cost_assumption_effective_date}` : " · Cost data date unknown"}.</p>
+          <p className="scanner-muted">Cost profile match: {visibleSummary.profile_match_reason||"Not recorded"}. Stored AI observations and combined cost assumptions, not a contractor quote or inspection.</p>
           <div className="photo-estimate-amount"><span>Estimated cost of visible repairs</span><strong>{money(range.central)}</strong><small>Range: {money(range.low)}–{money(range.high)}</small></div>
           <p className="scanner-muted">Visible condition: {visibleSummary.overall_visible_condition?.replaceAll("_", " ") || "unknown"}. Only the analyzed images were examined; unseen rooms, repairs and inspection findings may raise costs.</p>
           {!!visibleSummary.visible_repair_items?.length && <details><summary>What repairs are included?</summary><ul>{visibleSummary.visible_repair_items.map((item, index) => <li key={index}>{item.description} ({item.area}) — {money(item.estimated_cost_low)}–{money(item.estimated_cost_high)}</li>)}</ul>
-            <p>Repair contingency: {money(visibleSummary.contingency_low || 0)}–{money(visibleSummary.contingency_high || 0)}, included in the range above.</p></details>}
+            <p>{Number.isFinite(visibleSummary.contingency_low)&&Number.isFinite(visibleSummary.contingency_high)?<>Repair contingency: {money(visibleSummary.contingency_low)}–{money(visibleSummary.contingency_high)}, included in the range above.</>:"Repair contingency amount not recorded; confirm the reserve before relying on this range."}</p></details>}
           {!!visibleSummary.major_observed_issues?.length && <details><summary>Visible issues from stored analysis</summary><ul>{visibleSummary.major_observed_issues.map((issue, index) => <li key={index}>{issue.description} — {issue.visible_evidence}</li>)}</ul></details>}
           {!!visibleSummary.required_inspection_items?.length && <details><summary>Things an inspection should check</summary><ul>{visibleSummary.required_inspection_items.map((item, i) => <li key={i}>{item.description}: {item.reason}</li>)}</ul></details>}
           {!!visibleSummary.cost_limitations?.length && <details><summary>Limits of the local cost estimate</summary><ul>{visibleSummary.cost_limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></details>}

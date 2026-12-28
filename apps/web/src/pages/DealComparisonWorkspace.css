@@ -28,3 +28,11 @@
  .deal-comparison-results tbody th,.deal-comparison-results thead th:first-child{min-width:110px;width:110px;max-width:110px}
  .deal-compare-select label{align-items:flex-start}
 }
+
+/* The one-scenario packet is a two-column document, not a wide comparison grid. */
+.buyer-packet-preview{overflow-wrap:anywhere;min-width:0}
+.buyer-packet-preview h4{margin:18px 0 6px}
+.buyer-packet-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.88rem}
+.buyer-packet-table th,.buyer-packet-table td{border:1px solid var(--scanner-border,#d7e4e6);padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.buyer-packet-table th{width:42%;font-weight:650}
+@media(max-width:600px){.buyer-packet-table{font-size:.8rem}.buyer-packet-table th,.buyer-packet-table td{padding:6px}}

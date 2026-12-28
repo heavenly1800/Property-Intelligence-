@@ -123,3 +123,14 @@
 .professional-scanner > .scanner-collapsible,
 .professional-scanner .scanner-results > .scanner-collapsible,
 .professional-scanner .scanner-results > details.command-card { margin-block: 8px; }
+
+/* Keep source coverage and separate cost assumptions legible in Simple view. */
+.repair-evidence-overview,.repair-budget-context,.repair-original-evidence,.repair-evidence-detail{min-width:0;overflow-wrap:anywhere}
+.repair-evidence-overview{padding:8px 10px;border-left:3px solid var(--scanner-border,#d7e4e6);margin:10px 0}
+.repair-evidence-overview p{margin:4px 0}
+.repair-original-evidence{margin-top:14px;border-top:1px solid var(--scanner-border,#d7e4e6);padding-top:10px}
+.repair-evidence-claims{display:grid;gap:8px;padding-left:18px}
+.repair-evidence-claims small{display:block}
+.repair-evidence-breakdown{margin:10px 0}
+.repair-evidence-breakdown div{min-width:0;overflow-wrap:anywhere}
+@media(max-width:600px){.repair-evidence-breakdown div{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between}.repair-evidence-breakdown dd{margin:0}}

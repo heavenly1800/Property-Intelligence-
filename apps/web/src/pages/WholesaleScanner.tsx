@@ -14,7 +14,7 @@ import { marketDiscoveryPath } from "./marketDiscoveryModel";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
-import { OptimizationDetails, SimpleDealGuidance, RepairSourceExplanation } from "./WholesaleOptimization";
+import { OptimizationDetails, SimpleDealGuidance, RepairEvidenceOverview, RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
 import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, auctionStatus, isScreenableSale, eligibilityOptions, exclusionOptions,
   negotiationWithinPreference, strategyStatuses } from "./wholesaleAcquisitionModel";
@@ -38,6 +38,7 @@ import type { RecentSearch } from "./wholesaleSearchHistory";
 import { cacheDate, completeCache, findCachedMarket, liveCacheAllowed, validCacheInventory, listingFreshness } from "./wholesaleCacheInventory";
 import type { CachedMarket } from "./wholesaleCacheInventory";
 import MarketWatchlists from "./MarketWatchlists";
+import { scannerSnapshotScope } from "./scannerSnapshotScope";
 import "./WholesaleScanner.css";
 
 const labels: Record<Exclude<keyof ScannerAssumptions, "strategy" | "auto_repair" | "property_type" | "repair_catalog_revision">, string> = {
@@ -138,7 +139,7 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
         <div className="scanner-listing-identity">
           <h3>{row.address}</h3>
           <p className="scanner-facts">{facts.length ? facts.join(" · ") : "Property details unavailable"}</p>
-          <div className="scanner-asking-price"><span>Asking price</span><strong>{usd(row.asking_price)}</strong></div>
+          <div className="scanner-asking-price"><span>Saved asking price</span><strong>{usd(row.asking_price)}</strong></div>
         </div>
       </div>
       <p className={freshness.stale ? "wholesale-warning" : "scanner-muted"}>{freshness.label} · {freshness.stale ? "May be out of date. Verify it is still for sale." : "Cached status; current availability not confirmed."}{listingLink && <> · <a href={listingLink} target="_blank" rel="noreferrer">Check current listing</a></>}</p>
@@ -198,7 +199,10 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
       <details><summary>Estimated home value and offer price</summary>
         <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>}
     {row.rehab_scenarios && <p className="scanner-muted">{row.rehab_estimate_evidence ? "Estimated repair costs" : "Repair budget estimate"} · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
-    {row.rehab_estimate_evidence && <details><summary>Why this repair estimate?</summary><RepairSourceExplanation evidence={row.rehab_estimate_evidence} technical={technical} /></details>}
+    {row.rehab_estimate_evidence ? <>
+      <RepairEvidenceOverview evidence={row.rehab_estimate_evidence} allowance={row.rehab_assumption??row.rehab_scenarios?.central}/>
+      <details><summary>Why this repair estimate?</summary><RepairSourceExplanation evidence={row.rehab_estimate_evidence} allowance={row.rehab_assumption??row.rehab_scenarios?.central} technical={technical} /></details>
+    </> : <p className="scanner-muted">{assumptions.auto_repair?"Automatic repair evidence details are unavailable for this saved snapshot.":"Uses the entered general repair budget, not property-specific pricing."} Condition and actual costs remain unverified.</p>}
     <details open={technical}>
       <summary>What to check before making an offer</summary>
       <ul>{acquisition.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
@@ -245,7 +249,9 @@ export default function WholesaleScanner() {
     acquisitionView, exclusions, minimumPrice, technicalView } = market;
   const validPriceBounds = validSearchBounds(minimumPrice, inputs.max_price);
   const validLocation = validSearchLocation(city, state);
-  const maxForResults = validPriceBounds ? inputs.max_price : lastAssumptions.max_price;
+  const snapshotScope=result?scannerSnapshotScope(result,lastAssumptions,inputs,city,state,minimumPrice,market.lastMinimumPrice):null;
+  const minForResults=snapshotScope?.minimum??minimumPrice;
+  const maxForResults=snapshotScope?.maximum??lastAssumptions.max_price;
   const [formRevision, setFormRevision] = useState(0);
   const [formError, setFormError] = useState("");
   const [scrollAfterSearch, setScrollAfterSearch] = useState(false);
@@ -277,6 +283,7 @@ export default function WholesaleScanner() {
   const [error, setError] = useState("");
   const [budgetError, setBudgetError] = useState("");
   const [allowLive, setAllowLive] = useState(false);
+  useEffect(()=>setAllowLive(false),[city,state,inputs.property_type]);
   const [cacheInventory, setCacheInventory] = useState<CachedMarket[] | null>(null);
   const [cacheError, setCacheError] = useState(false);
   const [cacheRefresh, setCacheRefresh] = useState(0);
@@ -391,7 +398,7 @@ export default function WholesaleScanner() {
         ...current, result: response, budget: response.budget, page: 0,
         recentSearches: rememberSearch(current.recentSearches, { city: response.city ?? city, state, minimum: minimumPrice,
           maximum: inputs.max_price, propertyType: inputs.property_type ?? "Single Family", target: inputs.target_fee }),
-        workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions,
+        workspaces: {}, lastAssumptions: response.underwriting_inputs ?? assumptions, lastMinimumPrice: minimumPrice,
         filters: { ...newWholesaleScanFilters }, acquisitionView: "all",
       }));
     } catch (failure) {
@@ -449,22 +456,23 @@ export default function WholesaleScanner() {
       }))} />;
   }
 
-  const matchScreen = screenFinancialMatches(result?.rows ?? [], minimumPrice,
-    Math.min(maxForResults, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
+  const matchScreen = screenFinancialMatches(result?.rows ?? [], minForResults,
+    maxForResults, lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
   const matchingRows = matchScreen.rows;
   const marketListings = researchResult ? (result?.research_rows ?? []) : (result?.rows ?? []);
   const auctionExcluded = marketListings.filter(row => auctionStatus(row) === "auction");
   const availabilityExcluded = marketListings.filter(row => auctionStatus(row) === "unavailable");
+  const staleListings=marketListings.filter(row=>listingFreshness(row.listing_last_seen_at).stale).length;
   const pendingSaleTerms = marketListings.filter(row => auctionStatus(row) === "unverified");
   const likelySales = marketListings.filter(row => auctionStatus(row) === "likely_non_auction");
   const verifiedResearch = (result?.research_rows ?? []).filter(isScreenableSale);
-  const saleReviewQueue = prioritizeSaleVerification(result?.rows ?? [], minimumPrice,
-    Math.min(maxForResults, lastAssumptions.max_price), lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
+  const saleReviewQueue = prioritizeSaleVerification(result?.rows ?? [], minForResults,
+    maxForResults, lastAssumptions.target_fee, exclusions, lastAssumptions.strategy?.mode);
   const reviewedSalePage = resultPage(saleReviewQueue.priority, saleReviewPage, 12);
   const otherPendingSaleTerms = researchResult ? pendingSaleTerms : saleReviewQueue.remaining;
   const otherSalePage = resultPage(otherPendingSaleTerms, otherSalePageIndex, 12);
-  const scoped = acquisitionResults(matchingRows, minimumPrice, maxForResults, exclusions, acquisitionView);
-  const counts = acquisitionCounts(matchingRows, minimumPrice, maxForResults, exclusions);
+  const scoped = acquisitionResults(matchingRows, minForResults, maxForResults, exclusions, acquisitionView);
+  const counts = acquisitionCounts(matchingRows, minForResults, maxForResults, exclusions);
   const reviewedCondition = (row: Deal) => row.property_id ? workspaces[row.property_id]?.reviewedCondition : undefined;
   const visible = rankByMatch(selectOpportunities(scoped, filters, exclusions, reviewedCondition), matchScreen.matches);
   const page = resultPage(visible, market.page);
@@ -609,7 +617,7 @@ export default function WholesaleScanner() {
         {searchAllowed && <MarketWatchlists current={{city,state,minimum:minimumPrice,maximum:inputs.max_price,
           propertyType:inputs.property_type??"Single Family",target:inputs.target_fee}} disabled={busy} load={resetSearch} onAttemptComplete={()=>{refreshCacheInventory();void checkBudget();}}/>}
         {error && <p className="scanner-error" role="alert">{error}</p>}
-        <p className="scanner-muted" role="status">{busy ? "Searching market…" : error ? "Search unsuccessful." : result ? (researchResult ? `${result.research_rows?.length ?? 0} research listings found.` : `${result.screened} properties screened.`) : ""}</p>
+        <p className="scanner-muted" role="status">{busy ? "Searching market…" : error ? "Search unsuccessful." : result ? (researchResult ? `Last search: ${result.research_rows?.length ?? 0} research listings found.` : `Last search: ${result.screened} properties screened.`) : ""}</p>
       </section>
       <aside className="command-card scanner-budget scanner-budget-compact" aria-label="Search credits">
         <details>
@@ -626,16 +634,28 @@ export default function WholesaleScanner() {
       </aside>
     </div>
 
-    {result && (result.city?.trim().toLowerCase() !== city.trim().toLowerCase() || result.state?.toUpperCase() !== state.toUpperCase()) &&
-      <p className="command-card" role="status">{validLocation ? <>Prepared market: {city}, {state.toUpperCase()}.</> : <>New search is blank.</>} The results below still belong to {result.city}, {result.state}; run a new market search when ready.</p>}
-    {result ? <>
+    {result && snapshotScope ? <>
+      <div ref={resultsRef} tabIndex={-1} className="scanner-result-anchor" role="region" aria-label="Search results">
+      <section className="command-card scanner-snapshot-scope" aria-label="Displayed search scope">
+        <p className="scanner-kicker">Previously evaluated listing snapshot</p>
+        <h2>{[snapshotScope.city,snapshotScope.state].filter(Boolean).join(", ")||"Previous market (location unknown)"} · {snapshotScope.propertyType}</h2>
+        <p><strong>Saved listings only:</strong> {freshnessDate(result.cache_freshness?.["listings/sale"])} · {result.screened} properties screened. This is not a live inventory or a city ranking.</p>
+        <p className="scanner-muted">{auctionExcluded.length} auction/bid exclusions · {availabilityExcluded.length} unavailable exclusions · {pendingSaleTerms.length} held for sale terms · {staleListings} old or unknown listing dates across this snapshot (may overlap).</p>
+        {!researchResult&&<p>Profit goal used: {snapshotScope.target>0?usd(snapshotScope.target):"Any positive profit"} · Asking-price ceiling already screened: {usd(snapshotScope.appliedMaximum)}.</p>}
+        <p>Displayed price filter: {snapshotScope.minimum>snapshotScope.maximum?"No overlap with the previously screened price range":usd(snapshotScope.minimum)+" to "+usd(snapshotScope.maximum)}.</p>
+        {!snapshotScope.sameScope&&<p className="wholesale-warning" role="status"><strong>New location or property type is only prepared.</strong> The prior results below keep their original price range and assumptions. Run a search to see properties in the prepared market.</p>}
+        {snapshotScope.sameScope&&!snapshotScope.validBounds&&<p className="wholesale-warning">The edited price range is incomplete or invalid. Previous results retain the original bounds.</p>}
+        {snapshotScope.expandedBudget&&<p className="wholesale-warning">Your new maximum exceeds what was screened. Search saved listings again to include higher-priced homes, without using credits when the market is cached.</p>}
+        {snapshotScope.costsChanged&&!researchResult&&<p className="wholesale-warning" role="status"><strong>New profit goal or deal costs are not applied yet.</strong> Estimates still use the previous search settings. Search saved listings again to recalculate; no credits are used for a complete cached market.</p>}
+        <p className="scanner-muted">Address, condition, sorting and narrower price filters update this snapshot immediately without credits. They do not discover new listings or verify current availability.</p>
+      </section>
       <MarketSummary result={result} technical={technicalView} />
       <details id="scanner-sale-review" className="command-card scanner-collapsible" aria-label="Listing availability and sale type" open={technicalView}>
         <summary>Listing availability and sale type{saleReviewQueue.priority.length > 0 ? ` · ${saleReviewQueue.priority.length} priority ${saleReviewQueue.priority.length === 1 ? "check" : "checks"}` : ""}</summary>
         <p>{auctionExcluded.length} auction or suspected bid listings excluded · {availabilityExcluded.length} unavailable listings excluded · {likelySales.length} likely regular sales · {pendingSaleTerms.length} held for missing sale evidence.</p>
         <p className="scanner-muted">If a listing names an agent, real estate company or owner and has no auction, foreclosure or price warnings, it may be a regular sale. Check the current listing status, sale type and full price before making an offer.</p>
-        {availabilityExcluded.length > 0 && <details><summary>Unavailable listings excluded ({availabilityExcluded.length})</summary><ul>{availabilityExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "No longer available for sale."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
-        {auctionExcluded.length > 0 && <details><summary>Excluded auction evidence ({auctionExcluded.length})</summary><ul>{auctionExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — {row.acquisition_evidence?.auction_screen?.observation ?? "Auction or bidding terms reported."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
+        {availabilityExcluded.length > 0 && <details><summary>Unavailable listings excluded ({availabilityExcluded.length})</summary><ul>{availabilityExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — Unavailable / excluded. {row.acquisition_evidence?.auction_screen?.status==="unavailable"?row.acquisition_evidence.auction_screen.observation:"The current stored status reports the listing unavailable. Older sale-type observations do not override this."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
+        {auctionExcluded.length > 0 && <details><summary>Excluded auction evidence ({auctionExcluded.length})</summary><ul>{auctionExcluded.map(row => <li key={row.property_id ?? row.address}>{row.address} — Auction or bid evidence / excluded. {row.acquisition_evidence?.auction_screen?.status==="auction"?row.acquisition_evidence.auction_screen.observation:"Auction indicators conflict with the stored sale description. Do not treat the advertised amount as an ordinary asking price."}{safeListingLink(row.acquisition_evidence?.auction_screen?.source) && <> <a target="_blank" rel="noreferrer" href={safeListingLink(row.acquisition_evidence?.auction_screen?.source)!}>Source</a></>}</li>)}</ul></details>}
         {!researchResult && pendingSaleTerms.length > 0 && <>
           <p role="status"><strong>{saleReviewQueue.priority.length} priority checks</strong> of {pendingSaleTerms.length} listings awaiting sale terms. These would pass the current financial and transaction screen <em>if</em> the cached advertised amount is confirmed as a genuine asking price.</p>
           {saleReviewQueue.priority.length > 0 && role === "owner" && <p className="scanner-muted" role="status">
@@ -652,28 +672,28 @@ export default function WholesaleScanner() {
         </>}
         {otherPendingSaleTerms.length > 0 && <details><summary>{researchResult ? "Listings needing a sale-type check" : "Other listings needing a sale-type check"} ({otherPendingSaleTerms.length})</summary>
           <p>These listings are not eligible deals. {researchResult ? "They have not been financially evaluated." : "They also do not currently pass the conditional financial screen, so start with priority checks instead."} Missing sale terms cannot be cleared by changing financial or eligibility filters.</p>
-          <ul>{otherSalePage.items.map(row => {const link = safeListingLink(row.acquisition_evidence?.auction_screen?.source) ?? safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url); return <li key={row.property_id ?? row.address}>{row.address}{row.acquisition_evidence?.auction_screen?.source && <small> · {row.acquisition_evidence.auction_screen.observation}</small>}{link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}</li>;})}</ul>
+          <ul>{otherSalePage.items.map(row => {const link = safeListingLink(row.acquisition_evidence?.auction_screen?.source) ?? safeListingLink(row.listing_source_url) ?? safeListingLink(row.listing_search_url); return <li key={row.property_id ?? row.address}>{row.address}{row.acquisition_evidence?.auction_screen?.source && <small> · {["non_auction_reported","likely_non_auction"].includes(row.acquisition_evidence.auction_screen.status)?"Prior positive sale-method review is not usable now; confirm current terms.":row.acquisition_evidence.auction_screen.observation}</small>}{link && <> · <a href={link} target="_blank" rel="noreferrer">Check listing terms</a></>}</li>;})}</ul>
           {otherSalePage.count > 1 && <nav className="scanner-pages"><button type="button" disabled={otherSalePage.page === 0} onClick={() => setOtherSalePageIndex(otherSalePage.page - 1)}>Previous</button><span>Page {otherSalePage.page + 1} of {otherSalePage.count}</span><button type="button" disabled={otherSalePage.page + 1 === otherSalePage.count} onClick={() => setOtherSalePageIndex(otherSalePage.page + 1)}>Next</button></nav>}
         </details>}
       </details>
       {!researchResult && <div className="command-card"><label className="wholesale-field"><span>How do you want to make money?</span><select value={strategyView} onChange={event => setStrategyView(event.target.value as "wholesale" | InvestmentStrategy)}><option value="wholesale">Wholesaling</option>{Object.entries(investmentStrategies).map(([key, label]) => <option key={key} value={key}>{plainDealLabel(label)}</option>)}</select></label></div>}
-      <div ref={resultsRef} tabIndex={-1} className="scanner-result-anchor" role="region" aria-label="Search results">
       {researchResult ? <section className="scanner-results" aria-labelledby="research-results">
         <div className="scanner-section-heading"><h2 id="research-results">Listings to research (not scored)</h2></div>
         <p>These listings have not been evaluated for profitability. The available data does not establish land development potential or apartment income and operating expenses. No house-repair or resale assumptions are applied.</p>
-        <div className="scanner-cards">{verifiedResearch.filter(row => row.asking_price >= minimumPrice && row.asking_price <= maxForResults).map(row => {
+        <div className="scanner-cards">{verifiedResearch.filter(row => row.asking_price >= minForResults && row.asking_price <= maxForResults).map(row => {
           return <article className="command-card" key={row.property_id}>
             <p className="scanner-kicker">{row.property_type} · Research only</p><h3>{row.address}</h3>
             <p>Asking {usd(row.asking_price)} · {row.days_on_market ?? "Unknown"} days on market</p>
             {row.property_type === "Land" ? <p>Lot size: {row.lot_size ? `${row.lot_size.toLocaleString()} sq ft (${(row.lot_size / 43560).toFixed(2)} acres)` : "Unavailable"} · {row.lot_size ? `${(row.asking_price / row.lot_size).toFixed(2)} dollars per lot sq ft asking` : "No per-area asking price"}</p>
               : <p>Building size: {row.sqft ? `${row.sqft.toLocaleString()} sq ft` : "Unavailable"}</p>}
+            <p className={listingFreshness(row.listing_last_seen_at).stale?"wholesale-warning":"scanner-muted"}>{listingFreshness(row.listing_last_seen_at).label} · Cached listing, current availability not confirmed.</p>
             <ListingPhotoAvailability row={row} />
           </article>;
         })}</div>
-        {!verifiedResearch.some(row => row.asking_price >= minimumPrice && row.asking_price <= maxForResults) && <p className="command-card" role="status">No research listings fit these price bounds in the cached snapshot.</p>}
+        {!verifiedResearch.some(row => row.asking_price >= minForResults && row.asking_price <= maxForResults) && <p className="command-card" role="status">No research listings fit these price bounds in the cached snapshot.</p>}
       </section> : strategyView !== "wholesale" ? <InvestmentStrategyWorkspace
         key={JSON.stringify([strategyView, result.city, result.state, result.screened_at])} rows={result.rows.filter(isScreenableSale)} mode={strategyView}
-        assumptions={lastAssumptions} minimum={minimumPrice} maximum={maxForResults} technical={technicalView}
+        assumptions={lastAssumptions} minimum={minForResults} maximum={maxForResults} technical={technicalView}
         inputs={investmentInputs[strategyView] ?? {}}
         onApply={(key, values) => setInvestmentInputs(current => ({ ...current, [strategyView]: { ...current[strategyView], [key]: values } }))} />
         : <section className="scanner-results" aria-labelledby="scanner-results">
@@ -766,7 +786,7 @@ export default function WholesaleScanner() {
         </details>
 
         {!matchingRows.length && <div className="command-card scanner-empty">
-          <p role="status">{saleReviewQueue.priority.length ? `No deals match yet. ${saleReviewQueue.priority.length} listings could be profitable, but we still need to check how they are being sold.` : "No deals match your current settings. Check the reasons above or adjust your search and try again."}</p>
+          <p role="status">{saleReviewQueue.priority.length ? `No deals match yet. ${saleReviewQueue.priority.length} listings could be profitable, but we still need to check how they are being sold.` : "No deals match the displayed snapshot and applied settings. Check the reasons above or adjust your search and try again."}</p>
           {saleReviewQueue.priority.length > 0 && <button type="button" className="wholesale-button" onClick={() => {
             const review = document.getElementById("scanner-sale-review") as HTMLDetailsElement | null;
             if (review) { review.open = true; review.querySelector("summary")?.focus(); }
