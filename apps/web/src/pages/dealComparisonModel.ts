@@ -2,6 +2,7 @@ import { negotiationProfitWindow } from "./wholesaleAnalysisModel.ts";
 import type { SavedOpportunity, UnderwritingOutcome, ScenarioName } from "./wholesaleAnalysisModel.ts";
 import { completeMoneyRange, validNegotiationRange } from "./wholesaleDealPresentationModel.ts";
 import type { MoneyRange } from "./wholesaleDealPresentationModel.ts";
+import { listingReviewAgeDays, validIsoDay } from "./wholesaleCacheInventory.ts";
 import { researchEntryComplete, type ResearchTopic } from "./wholesaleAcquisitionModel.ts";
 
 export const minCompare = 2;
@@ -11,22 +12,20 @@ const textOrNull = (value:unknown):string|null => typeof value==="string"&&value
 export const compareMoney = (value:unknown) => numberOrNull(value)===null?"Unknown":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(value as number);
 export const comparePercent = (value:unknown) => numberOrNull(value)===null?"Unknown":`${(value as number).toFixed(1)}%`;
 function sourceDate(value:unknown) {
-  if(typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value) || !Number.isFinite(Date.parse(value))) return "Unknown";
-  const day=value.slice(0,10), timestamp=Date.parse(day+"T00:00:00Z");
-  return Number.isFinite(timestamp)&&new Date(timestamp).toISOString().slice(0,10)===day?day:"Unknown";
+  return validIsoDay(value)??"Unknown";
 }
 export function compareRange(value:MoneyRange|null) {
   return !value?"Full range unavailable":value.low===value.high?compareMoney(value.low):`${compareMoney(value.low)} to ${compareMoney(value.high)}`;
 }
-/** The same 30-day cached-reference limit used by listed assignment underwriting.
- * An observed date is not a live status check. Never call the provider here. */
+/** Seven-day review caution across scanner, saved deals and buyer reports.
+ * The separate 30-day underwriting reference ceiling is not proof of availability. */
 export function listingFreshness(value:unknown,today:string) {
   const observed=sourceDate(value), current=sourceDate(today);
   if(observed==="Unknown"||current==="Unknown") return {observed:"Unknown",label:"Last-seen date unknown; verify listing"};
   const days=Math.round((Date.parse(current)-Date.parse(observed))/86400000);
   if(days<0)return {observed:"Unknown",label:"Last-seen date invalid; verify listing"};
   const dated=`${observed} · ${days===0?"today":`${days} day${days===1?"":"s"} ago`}`;
-  return {observed,label:days>30?`${dated} · Stale cached observation; recheck listing`:`${dated} · Cached observation; not a live check`};
+  return {observed,label:days>=listingReviewAgeDays?`${dated} · Stale cached observation; recheck listing`:`${dated} · Cached observation; not a live check`};
 }
 function researchStatus(record:SavedOpportunity,topic:ResearchTopic) {
   const entry=record.current_underwriting.research?.[topic];
@@ -52,7 +51,11 @@ function saleStatus(record:SavedOpportunity, today:string) {
   const row=record.market_snapshot.row, evidence=row.acquisition_evidence, screen=evidence?.auction_screen;
   if(screen?.status==="auction"||evidence?.transactions?.some(t=>["auction","sheriff","tax"].includes(t.kind)&&t.certainty!=="negated")||/listing text: (?:auction|starting bid|minimum bid)/i.test([row.flags,...(row.listing_anomalies??[]),...(evidence?.price_warnings??[]).map(w=>"listing text: "+w)].join("; ")))return "Auction / bid sale; excluded";
   if(screen?.status==="unavailable"||/^(?:off[ -]?market|inactive|pending|under contract|contingent|withdrawn|expired|sold|closed|cancelled|canceled)$/i.test(evidence?.listing_status?.trim()??""))return "Listing unavailable; excluded";
-  if(screen?.expires_on&&(sourceDate(screen.expires_on)==="Unknown"||today>screen.expires_on))return "Sale evidence expired; verify again";
+  if(screen?.expires_on!==undefined||(screen?.status==="non_auction_reported"&&screen.checked_on!==undefined)){
+    const expires=validIsoDay(screen.expires_on),checked=validIsoDay(screen.checked_on);
+    if(!expires||!checked||checked>today||today>expires||checked>expires||
+      (Date.parse(expires)-Date.parse(checked))/86400000>7)return "Sale evidence expired or invalid; verify again";
+  }
   const positive=evidence?.transactions?.filter(t=>t.certainty==="explicit"||t.certainty==="reported")??[];
   const nonAssignable=positive.some(t=>t.kind==="non_assignable");
   if(nonAssignable&&positive.some(t=>t.kind==="assignable"))return "Conflicting assignment terms; resolve";
@@ -76,9 +79,9 @@ export function comparisonRow(record:SavedOpportunity,today=new Date().toISOStri
     ? negotiationProfitWindow(assumptions.asking_price,assumptions.strategy.max_seller_discount_rate*100,assumptions.terms.target_fee,
       assumptions.terms.own_cost,cautious.buyer_ceiling,central.buyer_ceiling):null;
   const screenable=["Regular sale reported; verify actual terms","Likely regular sale; not confirmed"].includes(sale);
-  const recommended=screenable?(window?{recommended:window.sellerRecommended,low:window.sellerLow,high:window.sellerHigh}
-    :validNegotiationRange(central?.negotiation_range)?central.negotiation_range:null):null;
   const freshness=listingFreshness(row.listing_last_seen_at??record.original_listing.listing_last_seen_at,today);
+  const recommended=screenable&&freshness.label.endsWith("Cached observation; not a live check")?(window?{recommended:window.sellerRecommended,low:window.sellerLow,high:window.sellerHigh}
+    :validNegotiationRange(central?.negotiation_range)?central.negotiation_range:null):null;
   const sourceObserved=sourceDate(screen?.checked_on);
   const sourceExpires=sourceDate(screen?.expires_on);
   const saleCheckDate=sourceObserved!=="Unknown"&&sourceObserved<=today?sourceObserved:"Unknown";

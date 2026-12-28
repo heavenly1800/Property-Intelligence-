@@ -26,16 +26,24 @@ export function findCachedMarket(markets: CachedMarket[] | null, city: string, s
 export const completeCache = (row: CachedMarket) => row.listing_cached && row.sales_cached;
 export const liveCacheAllowed = (inventory: CachedMarket[] | null, matched: CachedMarket | null, locationValid: boolean) =>
   inventory !== null && matched === null && locationValid;
+/** Validate the literal calendar date too: JavaScript Date silently rolls over
+ * impossible dates such as February 30. Accept only recognizable ISO dates. */
+export function validIsoDay(value:unknown):string|null {
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)||!Number.isFinite(Date.parse(value)))return null;
+  const day=value.slice(0,10),timestamp=Date.parse(day+"T00:00:00Z");
+  return Number.isFinite(timestamp)&&new Date(timestamp).toISOString().slice(0,10)===day?day:null;
+}
 export function cacheDate(value: string | null): string {
-  if (!value) return "date unknown";
-  const date = new Date(value);
-  return Number.isFinite(date.valueOf()) ? date.toISOString().slice(0,10) : "date unknown";
+  return validIsoDay(value)??"date unknown";
 }
 
-/** Age is a prompt to verify the current listing, never evidence of availability. */
+export const listingReviewAgeDays=7;
+/** A seven-day age is a verification prompt, not proof of availability.
+ * The underwriting engine's separate 30-day price-reference ceiling is not
+ * a promise that any listing inside that window is currently for sale. */
 export function listingFreshness(value: string | null | undefined, now = Date.now()) {
-  const date = value ? new Date(value) : null;
-  if (!date || !Number.isFinite(date.valueOf()) || date.valueOf() > now) return { label: "Last seen: unknown", stale: true };
-  const days = Math.floor((now - date.valueOf()) / 86400000);
-  return { label: "Last seen by RentCast: " + date.toISOString().slice(0, 10), stale: days >= 7 };
+  const day=validIsoDay(value), current=Number.isFinite(new Date(now).valueOf())?new Date(now).toISOString().slice(0,10):null;
+  if(!day||!current||day>current||Date.parse(value!)>now)return {label:"Last seen: unknown",stale:true,days:null,date:null};
+  const days=Math.floor((Date.parse(current)-Date.parse(day))/86400000);
+  return {label:"Last seen by RentCast: "+day+" · "+(days===0?"today":days+" day"+(days===1?"":"s")+" ago"),stale:days>=listingReviewAgeDays,days,date:day};
 }

@@ -1,4 +1,5 @@
 import type { Deal } from "./wholesaleAnalysisModel.ts";
+import { listingFreshness, validIsoDay } from "./wholesaleCacheInventory.ts";
 
 export const exclusionOptions = {
   reo: "Bank-owned / REO",
@@ -38,13 +39,17 @@ export type AcquisitionEvidence = {
 };
 
 /** Report explicit evidence separately from a provisional named-contact inference. */
-export function auctionStatus(row: { acquisition_evidence?: AcquisitionEvidence; listing_anomalies?: string[]; flags?: string }): AuctionScreen["status"] {
+export function auctionStatus(row: { acquisition_evidence?: AcquisitionEvidence; listing_anomalies?: string[]; flags?: string }, today=new Date().toISOString().slice(0,10)): AuctionScreen["status"] {
   const e = row.acquisition_evidence;
   if (e?.auction_screen?.status === "auction" || e?.transactions?.some(item =>
     ["auction", "sheriff", "tax"].includes(item.kind) && item.certainty !== "negated") ||
     /listing text: (?:auction|starting bid|minimum bid)/i.test([row.flags, ...(row.listing_anomalies ?? []), ...(e?.price_warnings ?? []).map(w => "listing text: " + w)].join("; "))) return "auction";
   if (e?.auction_screen?.status === "unavailable" || /^(?:off[ -]?market|inactive|pending|under contract|contingent|withdrawn|expired|sold|closed|cancelled|canceled)$/i.test(e?.listing_status?.trim() ?? "")) return "unavailable";
-  if (e?.auction_screen?.expires_on && new Date().toISOString().slice(0,10) > e.auction_screen.expires_on) return "unverified";
+  if (e?.auction_screen?.expires_on !== undefined || (e?.auction_screen?.status==="non_auction_reported"&&e.auction_screen.checked_on!==undefined)) {
+    const expires=validIsoDay(e.auction_screen.expires_on), checked=validIsoDay(e.auction_screen.checked_on);
+    if(!expires||!checked||!validIsoDay(today)||checked>today||today>expires||checked>expires||
+      (Date.parse(expires)-Date.parse(checked))/86400000>7)return "unverified";
+  }
   if (e?.auction_screen?.status === "non_auction_reported") return "non_auction_reported";
   const restricted = new Set(["auction","foreclosure","pre_foreclosure","foreclosure_unspecified","reo","sheriff","tax","short_sale","fractional","non_assignable"]);
   if (e?.transactions?.some(item => restricted.has(item.kind) && item.certainty !== "negated") ||
@@ -82,7 +87,9 @@ export const strategyStatuses = [
 
 export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = defaultExclusions) {
   const evidence = row.acquisition_evidence;
-  const assumedSale = auctionStatus(row) === "likely_non_auction";
+  const saleStatus=auctionStatus(row);
+  const assumedSale = saleStatus === "likely_non_auction";
+  const freshness=listingFreshness(row.listing_last_seen_at);
   const positive = evidence?.transactions.filter(item => item.certainty === "reported" || item.certainty === "explicit") ?? [];
   const negatives = new Set(evidence?.transactions.filter(item => item.certainty === "negated").map(item => item.kind));
   const kinds = new Set(positive.map(item => item.kind));
@@ -103,10 +110,10 @@ export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = 
   let eligibility: "Provisionally eligible" | "Verification required" | "Excluded by acquisition strategy" |
     "Confirmed incompatible transaction terms" | "Insufficient information";
   const reasons: string[] = [];
-  if (auctionStatus(row) === "auction") {
+  if (saleStatus === "auction") {
     eligibility = "Excluded by acquisition strategy";
     reasons.push("Auction or bidding terms are incompatible with this strategy.");
-  } else if (auctionStatus(row) === "unavailable") {
+  } else if (saleStatus === "unavailable") {
     eligibility = "Excluded by acquisition strategy";
     reasons.push("Listing is no longer confirmed available for sale.");
   } else if (conflicts) {
@@ -123,6 +130,9 @@ export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = 
     if (priceRisk) reasons.push("Verify the full purchase price.");
     if (restrictive || uncertain || foreclosureReported || kinds.has("pre_foreclosure")) reasons.push("Verify sale type, current ownership and contract terms.");
     if (propertyTypeExcluded) reasons.push("Verify property type and strategy fit.");
+  } else if (evidence?.auction_screen && saleStatus === "unverified") {
+    eligibility = "Verification required";
+    reasons.push("Sale evidence is missing, expired or invalid. Confirm current terms.");
   } else if (assumedSale) {
     eligibility = "Verification required";
     reasons.push("Likely conventional sale based on a named listing contact. Confirm the full price, sale method and assignability.");
@@ -147,9 +157,10 @@ export function assessAcquisition(row: Deal, exclusions: readonly Exclusion[] = 
     : conservative && central ? "Meets modeled targets across downside and central cases"
     : central ? "Central target met; downside needs restructuring"
     : diagnostic.classification;
+  if(freshness.stale)reasons.push("Listing observation is at least seven days old or unknown. Verify current availability and asking price.");
   const excluded = eligibility === "Excluded by acquisition strategy" || eligibility === "Confirmed incompatible transaction terms";
   const verification = eligibility === "Verification required" || eligibility === "Insufficient information" ||
-    foreclosureReported || weakEvidence || Boolean(row.listing_anomalies?.length) ||
+    foreclosureReported || weakEvidence || freshness.stale || Boolean(row.listing_anomalies?.length) ||
     (listed && centralStrategy.reference_status !== "recent_cached");
   const view: Exclude<AcquisitionView, "all" | "candidates"> = excluded ? "excluded" : verification ? "verification"
     : central && conservative ? "recommended" : "research";

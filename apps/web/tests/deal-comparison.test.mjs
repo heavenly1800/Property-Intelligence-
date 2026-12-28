@@ -79,7 +79,7 @@ test("listed assignment starting price uses the shared solver window but profit 
 
 test("date and verification must be separately observed, never inferred from model or partial note",()=>{
  const r=structuredClone(record);
- r.market_snapshot.row.acquisition_evidence.auction_screen={status:"non_auction_reported",checked_on:"2026-12-15",expires_on:"2026-12-25"};
+ r.market_snapshot.row.acquisition_evidence.auction_screen={status:"non_auction_reported",checked_on:"2026-12-15",expires_on:"2026-12-22"};
  r.current_underwriting.research={
   "Listing identity and status":{status:"Verified by user",finding:"private finding",reference:"private source"},
   "Full purchase price":{status:"Verified by user",finding:"stale guess",reference:""},
@@ -88,7 +88,7 @@ test("date and verification must be separately observed, never inferred from mod
  };
  let row=comparisonRow(r,"2026-12-19");
  assert.match(row.listingFreshness,/2 days ago.*not a live check/);
- assert.match(row.saleCheck,/Source checked 2026-12-15.*Expires 2026-12-25/);
+ assert.match(row.saleCheck,/Source checked 2026-12-15.*Expires 2026-12-22/);
  assert.match(row.listingResearch,/User verified.*date not recorded/);assert.equal(row.priceResearch,"Not verified");
  assert.match(row.termsResearch,/Conflicting/);assert.match(row.assignmentResearch,/not verified/);
  assert.ok(!JSON.stringify(row).includes("private finding"));assert.ok(!JSON.stringify(row).includes("private source"));
@@ -103,7 +103,7 @@ test("buyer report projects exactly one selected scenario and named costs, witho
  r.market_snapshot.cache_freshness={properties:"2026-12-15T12:00:00Z"};
  r.market_snapshot.row.listing_source_url="https://private-subdomain.redfin.com/private-path-token?private-query=1";
  r.market_snapshot.row.acquisition_evidence.auction_screen.checked_on="2026-12-16";
- r.market_snapshot.row.acquisition_evidence.auction_screen.expires_on="2026-12-25";
+ r.market_snapshot.row.acquisition_evidence.auction_screen.expires_on="2026-12-23";
  const central=r.current_underwriting.results.scenarios.central;
  Object.assign(central,{acquisition:{buyer_purchase_closing:2400,buyer_closing_percentage_cost:2000,buyer_closing_fixed_cost:400,wholesaler_expenses:4621},holding:{taxes:1100,insurance:500,utilities:500,other:500,secret_note:11481},financing:{interest:4100,points:500,origination:500,principal:88123},disposition:{closing:6000,commission:10000,other:500},buyer_contingency_cost:5000});
  const packet=buildBuyerPacket(r,"2026-12-19","central");
@@ -151,4 +151,15 @@ test("buyer report suppresses unrecognized provider and raw evidence values rath
  r.market_snapshot.row.comp_quality="PRIVATE_QUALITY";r.market_snapshot.row.acquisition_evidence.listing_status="PRIVATE_STATUS";
  const output=JSON.stringify(buildBuyerPacket(r,"2026-12-19"));
  for(const secret of ["private-provider-token","PRIVATE_NOTES","PRIVATE_QUALITY","PRIVATE_STATUS"])assert.ok(!output.includes(secret));
+});
+
+test("seven-day listing review threshold aligns report gating with saved comparison and keeps historical numbers",()=>{
+ const r=structuredClone(record);r.original_listing.listing_last_seen_at="2026-12-12";
+ r.current_underwriting.results.scenarios.central.negotiation_range={low:80000,recommended:85000,high:90000};
+ const row=comparisonRow(r,"2026-12-19");
+ assert.match(row.listingFreshness,/Stale cached/);assert.equal(row.recommended,null);
+ assert.equal(row.sellerPrice,90000);assert.equal(row.yourProfit,18000);
+ assert.equal(packetCanExport(buildBuyerPacket(r,"2026-12-19")),false);
+ r.original_listing.listing_last_seen_at="2026-12-13";
+ assert.equal(packetCanExport(buildBuyerPacket(r,"2026-12-19")),true);
 });

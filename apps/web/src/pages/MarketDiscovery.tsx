@@ -34,6 +34,7 @@ function MarketCard({ item, rank, onSelect }: { item:MarketScore; rank:number; o
       <div><dt>Empty homes</dt><dd>{pct(vacancyShare)}</dd></div>
     </dl>
     {market.metroHpi ? <p className="scanner-muted"><strong>Metro price trend:</strong> {market.metroHpi.change>0?"+":""}{market.metroHpi.change.toFixed(1)}% year over year · {market.metroHpi.period} · {market.metroHpi.name} metro (FHFA).</p> : <p className="scanner-muted">Metro price trend unavailable.</p>}
+    <p className="scanner-muted">City score, not a count of available or financially matching properties.</p>
     <p><strong>Why this city stands out:</strong> {stronger.map(c=>c.label).join(" · ")}.</p>
     {warnings.length>0 && <p className="scanner-muted"><strong>Check first:</strong> {warnings.join(" ")}</p>}
     <details><summary>How this score was calculated</summary>
@@ -42,7 +43,7 @@ function MarketCard({ item, rank, onSelect }: { item:MarketScore; rank:number; o
       <p>Median-value estimate ±{usd(market.valueMoe)} (90% Census margin of error). Household move-in timing covers 2023 or later, not recorded purchases; age is not condition; rental share is not investor purchase demand. FHFA metro trend is additional context from the latest quarterly all-transactions index (sales and appraisals), associated only if the Census place reference point lies inside a matching metro; it does not represent the city or enter the score.</p>
       <a href={`https://data.census.gov/table/ACSDT1Y${catalogYear}.B25077?g=${market.id}`} target="_blank" rel="noreferrer">View Census value table</a>
     </details>
-    <div className="scanner-card-actions"><button type="button" className="scanner-primary" onClick={onSelect}>Search properties here →</button></div>
+    <div className="scanner-card-actions"><button type="button" className="scanner-primary" onClick={onSelect}>Prepare property search →</button></div>
   </article>;
 }
 

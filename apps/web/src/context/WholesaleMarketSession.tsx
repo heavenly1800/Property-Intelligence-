@@ -17,6 +17,7 @@ type MarketSession = {
   state: string;
   inputs: ScannerAssumptions;
   lastAssumptions: ScannerAssumptions;
+  lastMinimumPrice: number;
   result: ScanResult | null;
   budget: Budget | null;
   filters: MarketFilters;
@@ -32,7 +33,7 @@ type MarketSession = {
 
 const initial: MarketSession = {
   city: "", state: "", inputs: { ...scannerDefaults, max_price: 0 }, recentSearches: [], lastAssumptions: scanAssumptions(scannerDefaults),
-  result: null, budget: null, filters: { ...defaultFilters, sort: "motivation" }, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
+  lastMinimumPrice: 0, result: null, budget: null, filters: { ...defaultFilters, sort: "motivation" }, page: 0, workspaces: {}, saved: {}, resultsScroll: null,
   technicalView: false, acquisitionView: "all", exclusions: defaultExclusions, minimumPrice: 0,
 };
 

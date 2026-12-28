@@ -6,7 +6,7 @@ import { workflowStageLabels } from "../types/property";
 import type { WorkflowStage } from "../types/property";
 import { crmPropertyPath, savedAnalysisPath, scannerPath, usd } from "./wholesaleAnalysisModel";
 import { auctionStatus } from "./wholesaleAcquisitionModel";
-import { filterSaved, savedMarket, savedStrategy } from "./savedOpportunitiesModel";
+import { filterSaved, savedListingFreshness, savedMarket, savedStrategy } from "./savedOpportunitiesModel";
 import type { SavedOpportunitySummary } from "./savedOpportunitiesModel";
 import "./WholesaleScanner.css";
 import DealComparisonWorkspace from "./DealComparisonWorkspace";
@@ -19,10 +19,13 @@ function choices(values: string[]) {
 }
 
 function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
+  const age=savedListingFreshness(row);
+  const ageText=<p className={age.stale?"wholesale-warning":"scanner-muted"}>{age.label} · {age.stale?"Prior listing may be out of date; verify availability and price.":"Cached observation only; availability is not confirmed."}</p>;
   const status = auctionStatus({acquisition_evidence: row.listing_verification ?? undefined, listing_anomalies: row.listing_anomalies ?? undefined});
   if (status !== "non_auction_reported" && status !== "likely_non_auction") return <article className="command-card scanner-card">
     <h2>{row.property.address ?? "Address unavailable"}</h2>
     <p>{status === "auction" ? "Auction excluded" : status === "unavailable" ? "On hold: listing unavailable" : "On hold: sale type not confirmed"} · Preserved historical record</p>
+    {ageText}
     <Link to={savedAnalysisPath(row.property_id)}>Check saved deal</Link>
   </article>;
   const stage = row.property.workflow_stage;
@@ -38,9 +41,11 @@ function OpportunityCard({ row }: { row: SavedOpportunitySummary }) {
   return <article className="command-card scanner-card">
     <h2>{row.property.address ?? "Address unavailable"}</h2>
     <p>{savedMarket(row) || "Market unavailable"} · {savedStrategy(row)}</p>
+    {ageText}
     {status === "likely_non_auction" && <p className="scanner-muted"><strong>Likely regular sale (not confirmed).</strong> Confirm terms before making an offer.</p>}
     <p className="scanner-muted">{stage ? workflowStageLabels[stage as WorkflowStage] ?? stage : "Deal stage unavailable"}
       {" · Revision "}{row.version}{" · Updated "}<time dateTime={row.updated_at}>{new Date(row.updated_at).toLocaleString()}</time></p>
+    {age.stale&&<p className="scanner-muted">Historical profit estimates below are not current deal recommendations.</p>}
     <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}>
       <dt>{label}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? usd(value) : "Unavailable"}</dd>
     </div>)}</dl>

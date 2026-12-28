@@ -48,6 +48,8 @@ class WholesaleOpportunityRepository:
             "evidence_quality:market_snapshot->row->>comparable_evidence_quality,"
             "listing_anomalies:market_snapshot->row->listing_anomalies,"
             "listing_verification:market_snapshot->row->acquisition_evidence,"
+            "listing_last_seen_at:market_snapshot->row->>listing_last_seen_at,"
+            "original_listing_last_seen_at:original_listing->>listing_last_seen_at,"
             "financial_verification:current_underwriting->results->scenarios->central->optimization->>classification"
         )
         rows = []

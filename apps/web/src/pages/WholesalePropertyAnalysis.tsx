@@ -1,3 +1,4 @@
+import { listingFreshness } from "./wholesaleCacheInventory";
 import { plainDealLabel } from "./plainDealLanguage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, SetStateAction } from "react";
@@ -235,6 +236,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
   const conservative = result?.scenarios.conservative;
   const marketName = [market.city, market.state].filter(Boolean).join(", ");
   const listingSource = safeListingLink(row.listing_source_url);
+  const age=listingFreshness(row.listing_last_seen_at);
   const facts = [
     ["Property type", row.property_type], ["Square footage", row.sqft?.toLocaleString()],
     ["Bedrooms", row.bedrooms], ["Bathrooms", row.bathrooms], ["Year built", row.year_built],
@@ -278,6 +280,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
       </div></div>
       <div className="wholesale-workspace-actions"><WholesaleViewToggle />{actions}</div>
     </header>
+    <p className={age.stale?"command-card wholesale-warning":"command-card scanner-muted"} role="status">{age.label} · {age.stale?"Historical estimates only. Confirm the current listing and full asking price before using any suggested offer.":"Cached listing observation only. Verify current availability and full asking price."}</p>
     {!technicalView&&<DealWorkflowRail row={row} notes={notes} saved={Boolean(crmPropertyId)} editable={editable} progress={{proposalPrepared,deliveryStatus,shortlistCount}}/>}
     {auctionStatus(row) === "likely_non_auction" && <p className="command-card wholesale-warning" role="status"><strong>Likely regular sale (not confirmed).</strong> A listing contact is named, and no auction or foreclosure signs were found. Confirm the full price, sale type and whether you may transfer the contract to a buyer before making an offer.</p>}
 

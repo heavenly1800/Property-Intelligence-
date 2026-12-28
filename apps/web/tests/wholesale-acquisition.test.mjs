@@ -18,7 +18,7 @@ test("saved opportunity filters compose and legacy snapshots keep their strategy
 });
 
 const clean = {
-  address: "10 Main St", property_type: "Single Family", asking_price: 98_000, market_value_proxy: 180_000,
+  address: "10 Main St", listing_last_seen_at:new Date().toISOString(), property_type: "Single Family", asking_price: 98_000, market_value_proxy: 180_000,
   comparable_evidence_quality: "strong", downside_target_met: true, listing_anomalies: [],
   optimization: { classification: "Target achieved provisionally", target: 10_000,
     thresholds: { seller_discount_pct: { value: 0 } } },
