@@ -10,7 +10,7 @@ import { canManageAcquisition, crmPropertyPath, scanAssumptions, scannerDefaults
 import type { SavedOpportunity, WorkspaceNotes } from "./wholesaleAnalysisModel";
 
 function notesFrom(record: SavedOpportunity): WorkspaceNotes {
-  return { draft: record.current_underwriting.assumptions, checked: record.checklist };
+  return { draft: record.current_underwriting.assumptions, checked: record.checklist, research: record.current_underwriting.research ?? {} };
 }
 
 export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: string }) {
@@ -42,11 +42,11 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
     const submitted = notes;
     try {
       const response = await api.put<SavedOpportunity>(endpoint, {
-        expected_version: record.version, underwriting: submitted.draft, checklist: submitted.checked,
+        expected_version: record.version, underwriting: submitted.draft, checklist: submitted.checked, research: submitted.research ?? {},
       });
       setRecord(response);
-      setNotes(current => current === submitted ? { ...notesFrom(response), research: current.research } : current);
-      setMessage(`Estimates and checklist saved as revision ${response.version}.`);
+      setNotes(current => current === submitted ? notesFrom(response) : current);
+      setMessage(`Estimates, checklist and research saved as revision ${response.version}.`);
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 409
         ? "Revision conflict. Your changes are still a draft. Reopen the saved analysis to review the latest revision before saving again."
@@ -69,7 +69,8 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
     <p role="alert">{auctionStatus(market.row) === "auction" ? "This auction or bid listing cannot qualify." : auctionStatus(market.row) === "unavailable" ? "The listing is no longer available for sale." : "The saved listing does not confirm whether this is a regular sale."} The original record and underwriting history are preserved, but are not presented as a qualifying deal.</p>
   </main>;
   const changed = JSON.stringify(notes.draft) !== JSON.stringify(record.current_underwriting.assumptions)
-    || JSON.stringify(notes.checked) !== JSON.stringify(record.checklist);
+    || JSON.stringify(notes.checked) !== JSON.stringify(record.checklist)
+    || JSON.stringify(notes.research ?? {}) !== JSON.stringify(record.current_underwriting.research ?? {});
 
   return <WholesalePropertyAnalysis row={market.row} market={market} comps={market.comparables}
     assumptions={market.underwriting_inputs ?? scanAssumptions(scannerDefaults)} notes={notes}
@@ -79,14 +80,14 @@ export default function SavedWholesaleOpportunity({ propertyId }: { propertyId: 
         <Link to={savedOpportunitiesPath}>Saved Opportunities</Link>
         <Link to={crmPropertyPath(propertyId)}>Open saved property</Link>
         {editable && <button className="wholesale-button" type="button" disabled={saving || !changed} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save estimates and checklist"}
+          {saving ? "Saving…" : "Save estimates and research"}
         </button>}
         {editable && <button className="wholesale-button" type="button" aria-expanded={showCrm} onClick={() => setShowCrm(!showCrm)}>
           {showCrm ? "Hide deal tracking" : "Track this deal"}
         </button>}
       </div>
       <p>Saved version {record.version} · Saved repair estimate {usd(record.current_underwriting.results.scenarios.central.rehab_cost)}.</p>
-      {changed && <p role="status">You have unsaved changes to estimates or your checklist.</p>}
+      {changed && <p role="status">You have unsaved changes to estimates, checklist or research.</p>}
       <details className="wholesale-details">
         <summary>Original listing and estimates</summary>
         <p>Original strategy {record.original_underwriting.assumptions.strategy?.mode === "listed_assignment"

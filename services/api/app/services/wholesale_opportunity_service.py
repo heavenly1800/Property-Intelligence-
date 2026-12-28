@@ -161,7 +161,9 @@ def save_opportunity(data, organization_id, actor):
     source_id = source_id if 0 < len(source_id) <= 300 else None
     baseline = initial_underwriting(row, data.assumptions)
     original = snapshot(baseline)
-    current = snapshot(canonical_underwriting(data.underwriting, baseline)) if data.underwriting else original
+    current = snapshot(canonical_underwriting(data.underwriting, baseline)) if data.underwriting else dict(original)
+    if data.research is not None:
+        current["research"] = {topic: entry.model_dump(mode="json") for topic, entry in data.research.items()}
     return WholesaleOpportunityRepository.save({
         "p_organization_id": organization_id, "p_actor_id": actor,
         "p_scanner_id": str(data.scanner_id), "p_provider_id": source_id,
@@ -214,9 +216,15 @@ def update_opportunity(organization_id, actor, property_id, data):
     if original["version"] != data.expected_version:
         raise HTTPException(409, "This opportunity has newer underwriting. Reload it before saving changes.")
     baseline = WholesaleUnderwritingInput.model_validate(original["original_underwriting"]["assumptions"])
+    current = snapshot(canonical_underwriting(data.underwriting, baseline))
+    if data.research is not None:
+        current["research"] = {topic: entry.model_dump(mode="json") for topic, entry in data.research.items()}
+    elif "research" in original.get("current_underwriting", {}):
+        # Older clients omit this field; preserve the last saved revision.
+        current["research"] = original["current_underwriting"]["research"]
     updated = WholesaleOpportunityRepository.update(
         organization_id, actor, property_id, data.expected_version,
-        snapshot(canonical_underwriting(data.underwriting, baseline)), list(dict.fromkeys(data.checklist)),
+        current, list(dict.fromkeys(data.checklist)),
     )
     if updated is None:
         raise HTTPException(409, "This opportunity has newer underwriting. Reload it before saving changes.")

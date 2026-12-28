@@ -102,8 +102,8 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
     <section className="diligence-checklist" aria-labelledby="diligence-checks">
       <h3 id="diligence-checks">Verification checklist</h3>
       <p>Check an item yourself after confirming it, or record your verified findings and source to check it automatically. Entering a note alone does not verify it.</p>
-      <p className="scanner-muted">{propertyId ? "Save the checklist with your estimates, and save research separately to your deal notes."
-        : "Save this deal to keep your checklist and choose to include your research findings."}</p>
+      <p className="scanner-muted">{propertyId ? "Save estimates and research together to keep these verification fields and checklist. You can also copy a separate note if useful."
+        : "Save this deal to keep the checklist and research findings together."}</p>
       <ul className="wholesale-checklist diligence-checklist-items">{diligenceItems.map(item => {
         const topics = diligenceChecklist[item] as readonly ResearchTopic[];
         const automatic = topics.every(topic => researchEntryComplete(draft[topic]));
@@ -131,7 +131,7 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
     {editable && <>
       {note.length > 4000 && <p role="alert">Shorten findings to fit the 4,000-character deal note limit.</p>}
       {propertyId && <button type="button" className="wholesale-button" disabled={busy || !note || note.length > 4000 || savedText === note}
-        onClick={() => void save()}>Save research to deal notes</button>}
+        onClick={() => void save()}>Copy research to deal notes (optional)</button>}
     </>}
     {propertyId && <div>
       <button type="button" className="wholesale-button" disabled={busy} onClick={() => void loadHistory()}>Load saved research notes</button>

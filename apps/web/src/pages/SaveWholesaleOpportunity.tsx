@@ -43,7 +43,7 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
       const outcome = await api.post<SaveOutcome>("/wholesale-scanner/opportunities", {
         scanner_id: row.property_id, city: market.city, state: market.state,
         screened_at: market.screened_at, assumptions,
-        underwriting: submittedDraft, checklist: notes?.checked ?? [], note: combinedNote,
+        underwriting: submittedDraft, checklist: notes?.checked ?? [], research: notes?.research ?? {}, note: combinedNote,
       });
       onSaved({ ...outcome, submittedDraft });
       setOpen(false);
@@ -56,13 +56,13 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
 
   return <div id={`save-deal-for-photos-${row.property_id}`} className="wholesale-save">
     <button className="wholesale-button" type="button" aria-expanded={open} aria-controls={panel}
-      onClick={() => setOpen(!open)} disabled={busy}>Save deal</button>
+      onClick={() => setOpen(!open)} disabled={busy}>Save deal and continue</button>
     {open && <form id={panel} onSubmit={event => { event.preventDefault(); void save(); }}>
       <label className="wholesale-field"><span>Deal note (optional)</span>
         <textarea value={note} maxLength={4000} disabled={busy} onChange={event => setNote(event.target.value)} rows={3} />
       </label>
       {findings && <label><input type="checkbox" checked={includeResearch} disabled={busy}
-        onChange={event => setIncludeResearch(event.target.checked)} /> Include due diligence findings</label>}
+        onChange={event => setIncludeResearch(event.target.checked)} /> Also copy research findings into a deal note (optional)</label>}
       {noteTooLong && <p role="alert">The combined note must be 4,000 characters or less.</p>}
       <div className="wholesale-actions">
         <button className="wholesale-button" type="submit" disabled={busy || noteTooLong}>{busy ? "Saving…" : "Confirm save"}</button>
