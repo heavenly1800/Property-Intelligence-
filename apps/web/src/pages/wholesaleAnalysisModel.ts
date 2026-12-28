@@ -4,11 +4,11 @@ export type Budget = { reserved: number; cap: number; remaining: number; live_en
 
 export type RepairEstimateEvidence = {
   version: string; profile: string; effective_date: string; basis: string; bathroom_count_assumed: boolean;
-  description_available?: boolean; rate_profile_match?: string; rate_source?: string;
+  description_available?: boolean; description_fields?: string[]; rate_profile_match?: string; rate_source?: string;
   listing_repair_claims?: { category: string; source: string; observation: string; quantity?: number | null; quantity_unit?: string | null;
-    estimated_allowance?: number | null; basis?: string; additional_allowance?: number | null }[];
+    estimated_allowance?: number | null; basis?: string; additional_allowance?: number | null; unit_rate_low?: number | null; unit_rate_high?: number | null }[];
   unpriced_or_unquantified_claims?: { category: string; source: string; observation: string; reason: string }[];
-  planning_allowance?: number; additional_allowance?: number; repair_contingency_cost?: number; scope_verification_required?: boolean;
+  description_priced_allowance?: number; planning_allowance?: number; additional_allowance?: number; repair_contingency_rate?: number; repair_contingency_cost?: number; scope_verification_required?: boolean;
 };
 
 export type Deal = {

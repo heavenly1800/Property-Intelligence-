@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { useWholesaleMarket, WholesaleViewToggle } from "../context/WholesaleMarketSession";
 import { RehabilitationControls, UnderwritingControls } from "./WholesaleUnderwritingControls";
-import WholesaleOptimization, { RepairSourceExplanation } from "./WholesaleOptimization";
+import WholesaleOptimization, { RepairEvidenceOverview, RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyResults } from "./WholesaleStrategy";
 import WholesaleDueDiligence from "./WholesaleDueDiligence";
 import DealWorkflowRail from "./DealWorkflowRail";
@@ -17,6 +17,8 @@ import SellerProposalWorkspace from "./SellerProposalWorkspace";
 import BuyerResearchPanel from "../components/property-detail/BuyerResearchPanel";
 import SellerNegotiationEvidence from "../components/property-detail/SellerNegotiationEvidence";
 import { listingRepresentationLabel } from "./wholesaleConditionModel";
+import { activeRepairBudget } from "./repairEvidenceModel";
+import { repairSourceLabels } from "./repairBudgetModel";
 import { applyPhotoRepairRange } from "./wholesalePhotoEvidenceModel";
 import { auctionStatus, syncDiligenceChecks, type Exclusion } from "./wholesaleAcquisitionModel";
 import { initialDraft, initialMatchedDraft, matchingNegotiationPrice, negotiatedProfitEstimate, negotiationProfitWindow, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd, withScenarioSellerPrice } from "./wholesaleAnalysisModel";
@@ -134,22 +136,32 @@ function NegotiatedPriceControl({ draft, editable, setDraft }: {
   </fieldset>;
 }
 
-function RepairAssumptionDetails({ row, result, draft }: { row: Deal; result: UnderwritingResult | null; draft: UnderwritingDraft }) {
-  const basis = result?.scenarios.central.rehab_basis;
-  const automatic = basis === "bundled_assumption" && row.rehab_assumption === draft.rehab_allowance ? row.rehab_estimate_evidence : undefined;
-  return <details className="wholesale-details">
-    <summary>Why this repair estimate?</summary>
-    {basis === "manual_override" ? <p>This uses the repair cost you entered. If you used a photo estimate, check the saved property photos and repair list. This replaces the earlier repair budget.</p> :
-      basis === "itemized_scope" && result?.rehab ? <>
-        <p>Based on the selected itemized repair scope{draft.repair_scope?.profile_name ? ` using ${draft.repair_scope.profile_name}` : ""}.</p>
-        <ul>{result.rehab.items.map((item, index) => <li key={index}>{item.category} · {usd(item.low)}–{usd(item.high)}</li>)}</ul>
-        <p>Central itemized subtotal {usd(result.rehab.subtotals.central)} + repair-scope contingency {usd(result.rehab.contingencies.central)}.</p>
-      </> : automatic ? <>
-        <RepairSourceExplanation evidence={automatic} />
-      </> : basis === "bundled_assumption" ? <p>Based on your repair budget of {usd(draft.rehab_allowance)}. We use a range of cautious, middle and more favorable estimates.</p> :
-        <p>The current calculation has not returned a priced rehabilitation assumption.</p>}
-    <p>These are estimates, not contractor quotes or an inspection. We cannot see hidden damage or areas without photos.</p>
-  </details>;
+function RepairAssumptionDetails({ row, result, draft, technical }: { row: Deal; result: UnderwritingResult | null; draft: UnderwritingDraft; technical:boolean }) {
+  const active=activeRepairBudget(row,draft,result);
+  const automatic=row.rehab_estimate_evidence;
+  return <div className="repair-budget-context">
+    <p><strong>Current repair budget: {active.label}.</strong> {active.detail}</p>
+    {active.otherScenarioBasis&&<p className="scanner-muted">Other saved scenarios use different repair cost methods or overrides. The explanation above is for the middle estimate.</p>}
+    {active.basis==="itemized_scope"&&result?.rehab&&<details className="wholesale-details">
+      <summary>Review current itemized repair costs</summary>
+      {draft.repair_scope?.profile_name&&<p>Recorded profile: {draft.repair_scope.profile_name}</p>}
+      <ul className="repair-evidence-claims">{result.rehab.items.map((item,index)=><li key={index}><strong>{item.category}</strong> · {item.quantity} {item.unit} · {usd(item.low)}–{usd(item.high)}<br/>
+        {item.source_kind?repairSourceLabels[item.source_kind]??"Cost source unknown":"Cost source not recorded"}
+        {technical&&item.source_detail&&<small> · {item.source_detail}</small>}
+        {technical&&item.material_labor&&<small> · Stored per-unit materials {usd(item.material_labor.material_low)}–{usd(item.material_labor.material_high)}, labor {usd(item.material_labor.labor_low)}–{usd(item.material_labor.labor_high)}</small>}
+      </li>)}</ul>
+      <p>Middle itemized subtotal {usd(result.rehab.subtotals.central)} + repair-scope contingency {usd(result.rehab.contingencies.central)}. Verify all recorded sources, quantities and costs.</p>
+    </details>}
+    {active.basis==="manual_override"&&<p className="scanner-muted">If you used a photo estimate, review <a href="#property-photo-evidence">stored photo evidence</a> separately; visible repairs do not establish a whole-property repair cost.</p>}
+    {automatic?<section className="repair-original-evidence" aria-label="Original listing repair evidence">
+      <h3>{active.originalMatch?"Original estimate source":"Original screening evidence (separate from the current budget)"}</h3>
+      <RepairEvidenceOverview evidence={automatic} allowance={active.original}/>
+      <details className="wholesale-details"><summary>Why this repair estimate?</summary>
+        <RepairSourceExplanation evidence={automatic} allowance={active.original} technical={technical}/>
+      </details>
+    </section>:<p className="scanner-muted">No original automatic repair evidence is recorded. An entered or saved allowance is not verification of condition, scope, materials or labor costs.</p>}
+    <p className="scanner-muted">No repair amounts are changed by viewing these sources. Estimates are not quotes or a property inspection.</p>
+  </div>;
 }
 
 function Comparables({ comps, excluded, row, market }: {
@@ -355,7 +367,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
             <MoneyMetric label="Estimated repair costs" amount={central?.rehab_cost}
               range={scenarioMoneyRange(result, "rehab_cost")} pending={pending} />
           </div>
-          <RepairAssumptionDetails row={row} draft={draft} result={result} />
+          <RepairAssumptionDetails row={row} draft={draft} result={result} technical={technicalView} />
         {technicalView && <details className="wholesale-details" aria-labelledby="wholesale-comps">
           <summary id="wholesale-comps">Similar homes sold nearby ({comps.length} usable)</summary>
           <p>We look for similar homes sold within three miles in the last 180 days.
@@ -410,12 +422,6 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
         </section>
         {technicalView && <fieldset className="wholesale-controls-frame" disabled={!editable}>
           <UnderwritingControls draft={draft} setDraft={setDraft} restore={() => setDraft(current => restoreMarketValues(current, row))} />
-          {row.rehab_estimate_evidence && <section className="command-card">
-            <h2>Initial automatic rehabilitation allowance</h2>
-            <p>{usd(row.rehab_assumption)} · {row.rehab_estimate_evidence.profile} · {row.rehab_estimate_evidence.effective_date}</p>
-            <p>{row.rehab_estimate_evidence.basis}</p>
-            {row.rehab_estimate_evidence.bathroom_count_assumed && <p>Bathroom count unknown; one bath assumed for screening.</p>}
-          </section>}
           <RehabilitationControls row={row} market={market} draft={draft} setDraft={setDraft} result={result} />
         </fieldset>}
         {technicalView && <section className="command-card" aria-labelledby="wholesale-finances" aria-busy={pending}>

@@ -14,7 +14,7 @@ import { marketDiscoveryPath } from "./marketDiscoveryModel";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
 import WholesalePropertyAnalysis from "./WholesalePropertyAnalysis";
 import ListingPhotoAvailability from "./ListingPhotoAvailability";
-import { OptimizationDetails, SimpleDealGuidance, RepairSourceExplanation } from "./WholesaleOptimization";
+import { OptimizationDetails, SimpleDealGuidance, RepairEvidenceOverview, RepairSourceExplanation } from "./WholesaleOptimization";
 import { StrategyControls } from "./WholesaleStrategy";
 import { acquisitionCounts, acquisitionResults, acquisitionViews, assessAcquisition, auctionStatus, isScreenableSale, eligibilityOptions, exclusionOptions,
   negotiationWithinPreference, strategyStatuses } from "./wholesaleAcquisitionModel";
@@ -199,7 +199,10 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
       <details><summary>Estimated home value and offer price</summary>
         <dl className="scanner-card-metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>}
     {row.rehab_scenarios && <p className="scanner-muted">{row.rehab_estimate_evidence ? "Estimated repair costs" : "Repair budget estimate"} · {usd(row.rehab_scenarios.optimistic)}–{usd(row.rehab_scenarios.conservative)}</p>}
-    {row.rehab_estimate_evidence && <details><summary>Why this repair estimate?</summary><RepairSourceExplanation evidence={row.rehab_estimate_evidence} technical={technical} /></details>}
+    {row.rehab_estimate_evidence ? <>
+      <RepairEvidenceOverview evidence={row.rehab_estimate_evidence} allowance={row.rehab_assumption??row.rehab_scenarios?.central}/>
+      <details><summary>Why this repair estimate?</summary><RepairSourceExplanation evidence={row.rehab_estimate_evidence} allowance={row.rehab_assumption??row.rehab_scenarios?.central} technical={technical} /></details>
+    </> : <p className="scanner-muted">{assumptions.auto_repair?"Automatic repair evidence details are unavailable for this saved snapshot.":"Uses the entered general repair budget, not property-specific pricing."} Condition and actual costs remain unverified.</p>}
     <details open={technical}>
       <summary>What to check before making an offer</summary>
       <ul>{acquisition.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
