@@ -73,8 +73,11 @@ test("research notes retain attributed findings and outreach needs verified evid
   const draft = { "Full purchase price": { status: "Verified by user", finding: "Confirmed full list price", reference: "Listing sheet" } };
   assert.match(researchNote(draft), /Full purchase price \| Verified by user \| Confirmed full list price \| Listing sheet/);
   assert.equal(researchReadiness(assessment, draft), "Due diligence in progress");
-  const verified = Object.fromEntries(researchTopics.map(topic =>
+  const incomplete = Object.fromEntries(researchTopics.map(topic =>
     [topic, { status: "Verified by user", finding: "", reference: "Evidence reference" }]));
+  assert.equal(researchReadiness(assessment, incomplete), "Due diligence in progress");
+  const verified = Object.fromEntries(researchTopics.map(topic =>
+    [topic, { status: "Verified by user", finding: "Reviewed finding", reference: "Evidence reference" }]));
   assert.equal(researchReadiness(assessment, verified), "Ready for seller outreach");
   assert.notEqual(researchReadiness(assessAcquisition(withSignals(signal("auction"))), verified), "Ready for seller outreach");
 });

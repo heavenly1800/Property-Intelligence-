@@ -1,18 +1,20 @@
 import { useId, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { crmPropertyPath, initialMatchedDraft, savedAnalysisPath } from "./wholesaleAnalysisModel";
 import type { Deal, SaveOutcome, ScannerAssumptions, ScanResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 import { researchNote } from "./wholesaleAcquisitionModel";
 
-export default function SaveWholesaleOpportunity({ row, market, assumptions, notes, saved, onSaved }: {
+export default function SaveWholesaleOpportunity({ row, market, assumptions, notes, saved, onSaved, continueOnSave = false }: {
   row: Deal;
   market: ScanResult;
   assumptions: ScannerAssumptions;
   notes?: WorkspaceNotes;
   saved?: SaveOutcome;
+  continueOnSave?: boolean;
   onSaved: (result: SaveOutcome) => void;
 }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [includeResearch, setIncludeResearch] = useState(false);
@@ -47,6 +49,7 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
       });
       onSaved({ ...outcome, submittedDraft });
       setOpen(false);
+      if (continueOnSave && outcome.created && outcome.has_analysis) navigate(savedAnalysisPath(outcome.property_id));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not save this opportunity.");
     } finally {
@@ -65,7 +68,7 @@ export default function SaveWholesaleOpportunity({ row, market, assumptions, not
         onChange={event => setIncludeResearch(event.target.checked)} /> Also copy research findings into a deal note (optional)</label>}
       {noteTooLong && <p role="alert">The combined note must be 4,000 characters or less.</p>}
       <div className="wholesale-actions">
-        <button className="wholesale-button" type="submit" disabled={busy || noteTooLong}>{busy ? "Saving…" : "Confirm save"}</button>
+        <button className="wholesale-button" type="submit" disabled={busy || noteTooLong}>{busy ? "Saving…" : continueOnSave ? "Save and open deal" : "Confirm save"}</button>
         <button className="wholesale-button" type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
       </div>
       {error && <p role="alert" className="wholesale-warning">{error}</p>}

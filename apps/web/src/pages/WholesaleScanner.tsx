@@ -421,9 +421,9 @@ export default function WholesaleScanner() {
     setMarket(current => ({ ...current, saved: { ...current.saved, [id]: saved } }));
   }
 
-  function saveAction(row: Deal, currentMarket: ScanResult) {
+  function saveAction(row: Deal, currentMarket: ScanResult, continueOnSave = false) {
     const id = row.property_id;
-    return editable && id ? <SaveWholesaleOpportunity row={row} market={currentMarket}
+    return editable && id ? <SaveWholesaleOpportunity continueOnSave={continueOnSave} row={row} market={currentMarket}
       assumptions={lastAssumptions} notes={workspaces[id]} saved={market.saved[id]} onSaved={saved => onSaved(id, saved)} /> : null;
   }
 
@@ -441,7 +441,7 @@ export default function WholesaleScanner() {
       <Link to={scannerPath}>Return to market scanner</Link>
     </main>;
     const id = row.property_id;
-    return <WholesalePropertyAnalysis key={id} row={row} market={result} actions={saveAction(row, result)} exclusions={exclusions}
+    return <WholesalePropertyAnalysis key={id} row={row} market={result} actions={saveAction(row, result, true)} exclusions={exclusions}
       crmPropertyId={editable ? market.saved[id]?.property_id : undefined}
       assumptions={lastAssumptions} comps={selectedComparables(result, row)} notes={workspaces[id]}
       updateNotes={update => setMarket(current => ({

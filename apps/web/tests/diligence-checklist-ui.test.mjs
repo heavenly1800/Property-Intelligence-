@@ -23,7 +23,7 @@ function nodes(tree,type){
 }
 const analysisSource=readFileSync(new URL("../src/pages/WholesalePropertyAnalysis.tsx",import.meta.url),"utf8");
 test("analysis only nests verification checklist in research disclosure and technical comps are conditional",()=>{
-  assert.match(analysisSource,/<details open=\{technicalView\} className="command-card"><summary>Due diligence research[^<]*<\/summary><WholesaleDueDiligence/);
+  assert.match(analysisSource,/<details id="deal-evidence-checks" open=\{technicalView\} className="command-card"><summary>Due diligence research[^<]*<\/summary><WholesaleDueDiligence/);
   assert.doesNotMatch(analysisSource,/<h2>Verification checklist<\/h2>/);
   assert.match(analysisSource,/technicalView && <details className="wholesale-details" aria-labelledby="wholesale-comps">/);
   assert.match(analysisSource,/checked: syncDiligenceChecks\(current.research \?\? \{\}, research, current.checked \?\? \[\]\)/);

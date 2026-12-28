@@ -8,7 +8,7 @@ export type DealProgress = {proposalPrepared:boolean; deliveryStatus:string|null
 export type WorkflowStep={id:string; label:string; target:string; status:"needs-check"|"checked"|"blocked"|"available"|"waiting"; detail:string};
 export function dealWorkflow(row:Deal, notes:WorkspaceNotes|undefined, saved:boolean, progress:DealProgress, editable:boolean){
  const sourceStatus=auctionStatus(row), research=notes?.research??{}, checks=new Set(notes?.checked??[]);
- const nonAssignable=row.acquisition_evidence?.transactions.some(t=>t.kind==="non_assignable"&&(t.certainty==="reported"||t.certainty==="explicit"))??false;
+ const nonAssignable=row.acquisition_evidence?.transactions?.some(t=>t.kind==="non_assignable"&&(t.certainty==="reported"||t.certainty==="explicit"))??false;
  const blocked=sourceStatus==="auction"||sourceStatus==="unavailable"||nonAssignable;
  const saleChecked=!blocked&&["likely_non_auction","non_auction_reported"].includes(sourceStatus)&&saleTopics.every(topic=>researchEntryComplete(research[topic]));
  const evidenceItems=diligenceItems.filter(item=>item!==buyerItem&&item!==saleItem);
