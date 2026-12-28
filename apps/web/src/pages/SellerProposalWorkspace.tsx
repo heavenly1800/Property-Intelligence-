@@ -10,8 +10,14 @@ import { applyProposalSuggestions, buildSellerProposal, contactRestricted, initi
 import { api } from "../lib/api";
 import SellerOfferDelivery from "./SellerOfferDelivery";
 import type { ProposalSuggestions, SellerProposal } from "./sellerProposalModel";
+import {privateDraftData,restorePrivateDraft,privateDraftSaveAllowed,samePrivateDraft,priceChanged,type PrivateDraftRecord} from "./privateSellerDraftModel";
 
-export default function SellerProposalWorkspace({ row, suggestedPrice, editable, crmPropertyId, onDraftReady, onDeliveryStatus }: { row: Deal; suggestedPrice: number; editable: boolean; crmPropertyId?: string; onDraftReady?: (ready:boolean)=>void; onDeliveryStatus?: (status:string|null)=>void }) {
+type Props={row: Deal; suggestedPrice: number; editable: boolean; crmPropertyId?: string; onDraftReady?: (ready:boolean)=>void; onDeliveryStatus?: (status:string|null)=>void };
+export default function SellerProposalWorkspace(props:Props){
+  const {organizationId,session,role}=useAuth();
+  return <SellerProposalEditor key={JSON.stringify([organizationId,session?.user.id,role,props.crmPropertyId,props.row.address])} {...props}/>;
+}
+function SellerProposalEditor({ row, suggestedPrice, editable, crmPropertyId, onDraftReady, onDeliveryStatus }: Props) {
   const { role, organizationId, organizations } = useAuth();
   const organizationName = organizations.find(membership => membership.organization_id === organizationId)?.organizations?.name?.trim();
   const permitted = editable && canManageAcquisition(role);
@@ -25,6 +31,60 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
   const [aiBusy, setAiBusy] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<ProposalSuggestions | null>(null);
   const [aiConsent, setAiConsent] = useState(false);
+  // Unsent drafts are author-private. Loading does not restore consent, recheck
+  // flags, send approval or an existing delivery ledger record.
+  const privateEndpoint=permitted&&crmPropertyId?`/properties/${encodeURIComponent(crmPropertyId)}/seller-proposal-draft`:"";
+  const [privateRecord,setPrivateRecord]=useState<PrivateDraftRecord|null>(null);
+  const [privateReady,setPrivateReady]=useState(false);
+  const [privateError,setPrivateError]=useState("");
+  const [privateBusy,setPrivateBusy]=useState(false);
+  const [openedVersion,setOpenedVersion]=useState<number|null>(null);
+  const [retainContact,setRetainContact]=useState(false);
+  const [privateFeedback,setPrivateFeedback]=useState("");
+  const privateLock=useRef(false);
+  const privateMounted=useRef(true);
+  useEffect(()=>{privateMounted.current=true;return()=>{privateMounted.current=false;};},[]);
+  const currentData=privateDraftData(draft,recipient);
+  const changedFromSaved=privateRecord!==null&&!samePrivateDraft(currentData,privateRecord.draft_data);
+  const canSavePrivate=privateReady&&(!privateRecord||openedVersion===privateRecord.version)
+    &&privateDraftSaveAllowed(currentData,retainContact)&&!privateBusy
+    &&(!privateRecord||changedFromSaved||priceChanged(privateRecord,suggestedPrice));
+  async function refreshPrivate(){
+    if(!privateEndpoint)return;
+    setPrivateReady(false);setPrivateError("");
+    try{
+      const record=await api.get<PrivateDraftRecord|null>(privateEndpoint);
+      if(privateMounted.current){setPrivateRecord(record);setOpenedVersion(null);setPrivateReady(true);}
+    }catch(error){if(privateMounted.current)setPrivateError(error instanceof Error?error.message:"Private draft unavailable.");}
+  }
+  useEffect(()=>{if(privateEndpoint)void refreshPrivate();},[privateEndpoint]);
+  function openPrivate(){
+    if(!privateRecord)return;
+    if(!window.confirm("Open the saved private draft and replace the current unsaved wording on this page?"))return;
+    const restored=restorePrivateDraft(privateRecord,row.address);
+    priceEdited.current=true;setDraft(restored.draft);setRecipient(restored.recipient);
+    setVerified(false);setRetainContact(false);setAiConsent(false);setOpenedVersion(privateRecord.version);
+    setPrivateFeedback("Saved wording opened. Verify the current listing, recipient and contact permission again.");
+  }
+  async function savePrivate(){
+    if(!canSavePrivate||privateLock.current)return;
+    privateLock.current=true;setPrivateBusy(true);setPrivateFeedback("");setPrivateError("");
+    try{
+      const record=await api.put<PrivateDraftRecord>(privateEndpoint,{expected_version:privateRecord?.version??0,
+        draft:currentData,modeled_price_at_save:validProposedPrice(suggestedPrice),authorized_to_store_contact:retainContact});
+      if(privateMounted.current){setPrivateRecord(record);setOpenedVersion(record.version);setRetainContact(false);setPrivateFeedback("Private draft saved. Nothing was sent.");}
+    }catch(error){if(privateMounted.current)setPrivateError(error instanceof Error?error.message:"Could not save private draft. Nothing was sent.");}
+    finally{privateLock.current=false;if(privateMounted.current)setPrivateBusy(false);}
+  }
+  async function discardPrivate(){
+    if(!privateRecord||privateLock.current||!window.confirm("Discard the saved private proposal draft? This does not change delivery history or the current text on this page."))return;
+    privateLock.current=true;setPrivateBusy(true);setPrivateError("");
+    try{
+      await api.delete(privateEndpoint+"?expected_version="+privateRecord.version);
+      if(privateMounted.current){setPrivateRecord(null);setOpenedVersion(null);setPrivateFeedback("Saved private draft discarded. Email history is unchanged.");}
+    }catch(error){if(privateMounted.current)setPrivateError(error instanceof Error?error.message:"Could not discard the saved draft.");}
+    finally{privateLock.current=false;if(privateMounted.current)setPrivateBusy(false);}
+  }
   const aiRequest = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!priceEdited.current) setDraft(previous => ({ ...previous, price: validProposedPrice(suggestedPrice) }));
@@ -57,12 +117,12 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
   const mailto = verified && permitted && !crmLoading && !emailRestricted ? sellerProposalMailto(recipient, draft) : null;
   function update<K extends keyof SellerProposal>(key: K, value: SellerProposal[K]) {
     if (key === "price") priceEdited.current = true;
-    if (key === "recipientName") setVerified(false);
+    if (key === "recipientName") {setVerified(false);setRetainContact(false);}
     setDraft(previous => ({ ...previous, [key]: value }));
     setStatus("");
   }
   function chooseContact(contact: NonNullable<Deal["listing_contacts"]>[number]) {
-    setRecipient(contact.email ?? "");
+    setRecipient(contact.email ?? "");setRetainContact(false);
     update("recipientName", contact.name ?? "");
     setVerified(false);
   }
@@ -152,7 +212,7 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
           </div>}
         </div> : <p className="scanner-muted">AI drafting is not enabled. The free suggested wording is available without using AI credits.</p>}
         <div className="wholesale-fields">
-          <label className="wholesale-field"><span>Recipient email (optional for copy/download)</span><input type="email" maxLength={254} value={recipient} onChange={event => { setRecipient(event.target.value); setVerified(false); }} /></label>
+          <label className="wholesale-field"><span>Recipient email (optional for copy/download)</span><input type="email" maxLength={254} value={recipient} onChange={event => { setRecipient(event.target.value); setVerified(false);setRetainContact(false); }} /></label>
           <label className="wholesale-field"><span>Recipient / representative name</span><input maxLength={150} value={draft.recipientName} onChange={event => update("recipientName", event.target.value)} /></label>
           <label className="wholesale-field"><span>Your name or business</span><input maxLength={150} value={draft.sender} onChange={event => update("sender", event.target.value)} /></label>
           {organizationName && organizationName.length <= 150 && !draft.sender && <button type="button" className="wholesale-button" onClick={() => update("sender", organizationName)}>Use workspace name ({organizationName})</button>}
@@ -164,6 +224,25 @@ export default function SellerProposalWorkspace({ row, suggestedPrice, editable,
           <label className="wholesale-field"><span>Additional terms for discussion</span><textarea rows={3} maxLength={750} value={draft.other} onChange={event => update("other", event.target.value)} /></label>
           <label className="wholesale-field"><span>Personal message to the seller (optional)</span><textarea rows={4} maxLength={1000} value={draft.message ?? ""} onChange={event => update("message", event.target.value)} placeholder="Add or edit a message before sharing" /></label>
         </div>
+        <section className="facts-card" aria-labelledby="private-draft-title">
+          <h3 id="private-draft-title">Save and reopen your private proposal draft</h3>
+          <p>Retain editable wording for yourself, not the team or a buyer report. Saving does not record consent or send anything. Existing email delivery history is separate.</p>
+          {!crmPropertyId?<p>Save the property first. Unsaved wording may be lost if you leave this page before saving the deal.</p>:<>
+            {!privateReady&&!privateError&&<p role="status">Checking for your saved draft…</p>}
+            {privateRecord&&<><p>Saved revision {privateRecord.version} · {new Date(privateRecord.updated_at).toLocaleString()}{openedVersion===privateRecord.version&&changedFromSaved?" · New edits are not saved":""}</p>
+              {priceChanged(privateRecord,suggestedPrice)&&<p className="wholesale-warning">The modeled seller price has changed or is unavailable since this private draft was saved. Recheck the offer price; nothing was automatically changed.</p>}
+              <p>Saved proposed price {usd(privateRecord.draft_data.price)} · Current modeled price {usd(validProposedPrice(suggestedPrice))}.</p>
+              <div className="wholesale-actions"><button type="button" className="wholesale-button" disabled={privateBusy} onClick={openPrivate}>Open saved draft</button>
+                <button type="button" className="wholesale-button" disabled={privateBusy} onClick={()=>void discardPrivate()}>Discard saved draft</button></div>
+              {openedVersion!==privateRecord.version&&<p>Open or discard the previous saved draft before replacing it.</p>}
+            </>}
+            {(recipient.trim()||draft.recipientName.trim())&&<label><input type="checkbox" checked={retainContact} onChange={e=>setRetainContact(e.target.checked)}/> I am authorized to retain this recipient information in my private draft. This is not permission to contact or send.</label>}
+            {recipient.trim()&&!proposalEmail(recipient)&&<p>Enter one valid email address or leave it blank before saving the draft.</p>}
+            <button type="button" className="wholesale-button" disabled={!canSavePrivate} onClick={()=>void savePrivate()}>{privateBusy?"Working…":"Save private draft"}</button>
+            {privateError&&<p role="alert">{privateError} <button type="button" className="wholesale-button" disabled={privateBusy} onClick={()=>void refreshPrivate()}>Check saved draft again</button></p>}
+            <p role="status">{privateFeedback}</p>
+          </>}
+        </section>
         {proposal ? <>
           <label className="wholesale-field"><span>Draft preview (review before sharing)</span><textarea value={proposal.text} readOnly rows={12} /></label>
           <div className="wholesale-actions">
