@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 from pydantic import ValidationError
 from app.schemas.wholesale_opportunity import SaveOpportunityInput, UpdateOpportunityInput
@@ -28,3 +29,15 @@ class ResearchPersistenceTest(unittest.TestCase):
                 self.assertEqual(args[:4],("fixture-org","fixture-member","fixture-property",2))
                 self.assertEqual(args[4]["research"],expected)
                 self.assertEqual(self.old["current_underwriting"]["research"],RESEARCH)
+
+    def test_optional_dated_review_roundtrip_and_invalid_dates(self):
+        today=datetime.now(timezone.utc).date().isoformat()
+        dated={**ENTRY,"reviewed_on":today}
+        for value in ("2026-02-30","9999-12-31","invalid","2026-12-01T01:00:00Z",123):
+            with self.assertRaises(ValidationError):
+                UpdateOpportunityInput(expected_version=2,underwriting=self.draft,research={"Listing identity and status":{**ENTRY,"reviewed_on":value}})
+        data=UpdateOpportunityInput(expected_version=2,underwriting=self.draft,research={"Listing identity and status":dated})
+        with patch.object(WholesaleOpportunityRepository,"get",return_value=self.old),patch.object(WholesaleOpportunityRepository,"update",return_value={"version":3}) as update:
+            service.update_opportunity("fixture-org","fixture-member","fixture-property",data)
+            self.assertEqual(update.call_args.args[4]["research"],{"Listing identity and status":dated})
+            self.assertEqual(self.old["current_underwriting"]["research"],RESEARCH)

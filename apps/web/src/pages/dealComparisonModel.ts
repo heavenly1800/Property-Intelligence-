@@ -3,7 +3,7 @@ import type { SavedOpportunity, UnderwritingOutcome, ScenarioName } from "./whol
 import { completeMoneyRange, validNegotiationRange } from "./wholesaleDealPresentationModel.ts";
 import type { MoneyRange } from "./wholesaleDealPresentationModel.ts";
 import { listingReviewAgeDays, validIsoDay } from "./wholesaleCacheInventory.ts";
-import { researchEntryComplete, type ResearchTopic } from "./wholesaleAcquisitionModel.ts";
+import { currentResearchComplete, researchReviewDate, type ResearchTopic } from "./wholesaleAcquisitionModel.ts";
 
 export const minCompare = 2;
 export const maxCompare = 4;
@@ -27,10 +27,16 @@ export function listingFreshness(value:unknown,today:string) {
   const dated=`${observed} · ${days===0?"today":`${days} day${days===1?"":"s"} ago`}`;
   return {observed,label:days>=listingReviewAgeDays?`${dated} · Stale cached observation; recheck listing`:`${dated} · Cached observation; not a live check`};
 }
-function researchStatus(record:SavedOpportunity,topic:ResearchTopic) {
+function researchStatus(record:SavedOpportunity,topic:ResearchTopic,today:string) {
   const entry=record.current_underwriting.research?.[topic];
   if(entry?.status==="Conflicting evidence")return "Conflicting evidence; resolve";
-  if(entry&&typeof entry.finding==="string"&&typeof entry.reference==="string"&&researchEntryComplete(entry))return "User verified in saved research; check date not recorded";
+  if(entry?.status==="Verified by user"){
+    if(!entry.finding?.trim()||!entry.reference?.trim())return "Not verified";
+    const date=researchReviewDate(entry.reviewed_on,today);
+    if(!date)return "Previously marked verified; check date not recorded or invalid";
+    if(currentResearchComplete(topic,entry,today))return "User review recorded "+date+"; not independent verification";
+    return "Saved review needs recheck; recorded "+date;
+  }
   return entry?.status==="Provisionally supported"?"Provisionally supported; not verified":"Not verified";
 }
 /** No listing URL leaves the workspace. Even a path/subdomain may contain credentials or private identifiers. */
@@ -88,7 +94,7 @@ export function comparisonRow(record:SavedOpportunity,today=new Date().toISOStri
   const saleCheck= saleCheckDate!=="Unknown"?`Source checked ${saleCheckDate}${sourceExpires!=="Unknown"?` · ${sourceExpires<today?"Expired":"Expires"} ${sourceExpires}`:" · Expiration unknown"}`:"Source check date unknown";
   const resaleBasis=assumptions.scenarios.central.valuation_basis==="manual_assumption"?"Manually entered resale assumption; not an appraisal":"Estimated from available comparable data; not a verified ARV";
   return {id:record.property_id,address:textOrNull(row.address)??"Address unavailable",market:[row.city??record.market_snapshot.city,row.state??record.market_snapshot.state].filter(Boolean).join(", ")||"Unknown",revision:record.version,savedAt:sourceDate(record.updated_at),listingSeen:freshness.observed,listingFreshness:freshness.label,saleStatus:sale,saleCheck,excluded,
-    listingResearch:researchStatus(record,"Listing identity and status"),priceResearch:researchStatus(record,"Full purchase price"),termsResearch:researchStatus(record,"Transaction type"),assignmentResearch:researchStatus(record,"Contract assignability"),
+    listingResearch:researchStatus(record,"Listing identity and status",today),priceResearch:researchStatus(record,"Full purchase price",today),termsResearch:researchStatus(record,"Transaction type",today),assignmentResearch:researchStatus(record,"Contract assignability",today),
     asking:numberOrNull(row.asking_price),sellerPrice:numberOrNull(central?.negotiated_purchase_price),recommended, buyerPrice:numberOrNull(central?.buyer_acquisition_price),repair:numberOrNull(central?.rehab_cost),repairRange:scenarioRange("rehab_cost"),resale:numberOrNull(central?.resale_value),resaleBasis,resaleRange:scenarioRange("resale_value"),yourProfit:numberOrNull(central?.net_wholesale_income),yourProfitRange:scenarioRange("net_wholesale_income"),cautiousYourProfit:numberOrNull(cautious?.net_wholesale_income),buyerProfit:numberOrNull(central?.investor_net_profit),buyerProfitRange:scenarioRange("investor_net_profit"),cautiousBuyerProfit:numberOrNull(cautious?.investor_net_profit),buyerRoi:numberOrNull(central?.investor_roi_pct),evidence:textOrNull(row.comparable_evidence_quality??row.comp_quality)??"Unknown"};
 }
 export type ComparisonRow=ReturnType<typeof comparisonRow>;

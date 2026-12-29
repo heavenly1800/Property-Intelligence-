@@ -3,7 +3,7 @@ import { createNote, getNotes } from "../services/crmService";
 import { safeListingLink } from "./wholesaleAnalysisModel";
 import type { Deal } from "./wholesaleAnalysisModel";
 import { assessAcquisition, emptyResearchEntry, RESEARCH_NOTE_PREFIX, researchNote,
-  researchReadiness, researchStates, researchTopics, diligenceChecklist, diligenceItems, diligenceHasConflict, researchEntryComplete, researchEntryStarted } from "./wholesaleAcquisitionModel";
+  researchReadiness, researchStates, researchTopics, diligenceChecklist, diligenceItems, diligenceHasConflict, diligenceNeedsRecheck, effectiveDiligenceChecks, currentResearchComplete, editResearchEntry, researchReviewDate, researchReviewDetail, researchEntryStarted } from "./wholesaleAcquisitionModel";
 import type { Exclusion, ResearchDraft, ResearchEntry, ResearchTopic, DiligenceItem } from "./wholesaleAcquisitionModel";
 
 export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft, checked, setCheck, propertyId, editable }: {
@@ -19,32 +19,37 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
   const assessment = assessAcquisition(row, exclusions);
   const evidence = row.acquisition_evidence;
   const note = researchNote(draft);
+  const effectiveChecked=effectiveDiligenceChecks(draft,checked);
   const listing = safeListingLink(row.listing_source_url);
   const sourceSearch = row.county && row.state
     ? "https://www.google.com/search?" + new URLSearchParams({ q: `${row.county} County ${row.state} official parcel assessor` })
     : null;
 
   function update(topic: ResearchTopic, patch: Partial<ResearchEntry>) {
-    setDraft({ ...draft, [topic]: { ...(draft[topic] ?? emptyResearchEntry), ...patch } });
+    setDraft({ ...draft, [topic]: editResearchEntry(draft[topic],patch) });
   }
 
   function researchFields(topic: ResearchTopic) {
     const entry = draft[topic] ?? emptyResearchEntry;
     return <fieldset key={topic} className="facts-card" disabled={!editable}>
       <legend>{topic}</legend>
-      <label className="wholesale-field"><span>Verification status</span>
-        <select value={entry.status} onChange={event => update(topic, { status: event.target.value as ResearchEntry["status"] })}>
-          {researchStates.map(status => <option key={status}>{status}</option>)}
-        </select>
-      </label>
       <label className="wholesale-field"><span>Finding</span>
         <input value={entry.finding} maxLength={300} onChange={event => update(topic, { finding: event.target.value })} />
       </label>
       <label className="wholesale-field"><span>Source URL or reference</span>
         <input value={entry.reference} maxLength={250} onChange={event => update(topic, { reference: event.target.value })} />
       </label>
-      {entry.status === "Verified by user" && !researchEntryComplete(entry) &&
-        <p>Enter both a finding and its source to complete this verification.</p>}
+      <label className="wholesale-field"><span>Date you checked this source</span>
+        <input type="date" max={new Date().toISOString().slice(0,10)} value={entry.reviewed_on??""}
+          onChange={event=>{const date=event.target.value; if(!date||researchReviewDate(date))update(topic,{reviewed_on:date||null});}} />
+      </label>
+      <label className="wholesale-field"><span>Verification status</span>
+        <select value={entry.status} onChange={event => update(topic, { status: event.target.value as ResearchEntry["status"] })}>
+          {researchStates.map(status => <option key={status}>{status}</option>)}
+        </select>
+      </label>
+      {entry.status === "Verified by user" ? <p className={currentResearchComplete(topic,entry)?"scanner-muted":"wholesale-warning"}>{researchReviewDetail(topic,entry)}</p>
+        : <small>Record the actual finding, source and check date, then select Verified by user after reviewing them. Changing any of those fields requires a new review.</small>}
     </fieldset>;
   }
 
@@ -105,20 +110,21 @@ export default function WholesaleDueDiligence({ row, exclusions, draft, setDraft
     </details>
     <section className="diligence-checklist" aria-labelledby="diligence-checks">
       <h3 id="diligence-checks">Verification checklist</h3>
-      <p>Check an item yourself after confirming it, or record your verified findings and source to check it automatically. Entering a note alone does not verify it.</p>
+      <p>Check an item yourself after confirming it, or record your verified findings, source and check date to check it automatically. Entering a note alone does not verify it.</p>
       <p className="scanner-muted">{propertyId ? "Save estimates and research together to keep these verification fields and checklist. Older research notes remain available below; verify and re-enter older findings once if needed."
         : "Save this deal to keep the checklist and research findings together."}</p>
       <ul className="wholesale-checklist diligence-checklist-items">{diligenceItems.map(item => {
         const topics = diligenceChecklist[item] as readonly ResearchTopic[];
-        const automatic = topics.every(topic => researchEntryComplete(draft[topic]));
+        const automatic = topics.every(topic => currentResearchComplete(topic,draft[topic]));
         const started = topics.some(topic => researchEntryStarted(draft[topic]));
         const conflict = diligenceHasConflict(draft, item);
+        const recheck=diligenceNeedsRecheck(draft,item);
         return <li key={item}>
           <label className="diligence-check">
-            <input type="checkbox" checked={!conflict && (automatic || checked.includes(item))} disabled={!editable || automatic || conflict}
+            <input type="checkbox" checked={effectiveChecked.includes(item)} disabled={!editable || automatic || conflict || recheck}
               onChange={event => setCheck(item, event.target.checked)} /> <span>{item}</span>
           </label>
-          <small>{conflict ? "Conflicting evidence — resolve before checking" : automatic ? "Checked from your verified findings" : checked.includes(item)
+          <small>{conflict ? "Conflicting evidence — resolve before checking" : recheck ? "Previous verification needs a dated recheck" : automatic ? "Checked from your verified findings" : effectiveChecked.includes(item)
             ? "Checked by you" : started ? "Research recorded — verification incomplete" : "Not checked"}</small>
           {item=== "Verify listing availability" ? <p><a href="#deal-sale-checks">See listing checks above</a></p> : (editable || started) && <details className="diligence-evidence">
             <summary>{editable ? "Record or update research" : "Review research"}</summary>

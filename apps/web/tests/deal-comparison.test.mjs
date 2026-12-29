@@ -89,7 +89,7 @@ test("date and verification must be separately observed, never inferred from mod
  let row=comparisonRow(r,"2026-12-19");
  assert.match(row.listingFreshness,/2 days ago.*not a live check/);
  assert.match(row.saleCheck,/Source checked 2026-12-15.*Expires 2026-12-22/);
- assert.match(row.listingResearch,/User verified.*date not recorded/);assert.equal(row.priceResearch,"Not verified");
+ assert.match(row.listingResearch,/Previously marked verified.*date not recorded/);assert.equal(row.priceResearch,"Not verified");
  assert.match(row.termsResearch,/Conflicting/);assert.match(row.assignmentResearch,/not verified/);
  assert.ok(!JSON.stringify(row).includes("private finding"));assert.ok(!JSON.stringify(row).includes("private source"));
  row=comparisonRow(r,"2027-01-19");assert.match(row.listingFreshness,/Stale cached/);assert.match(row.saleStatus,/expired/);assert.equal(row.recommended,null);
@@ -162,4 +162,13 @@ test("seven-day listing review threshold aligns report gating with saved compari
  assert.equal(packetCanExport(buildBuyerPacket(r,"2026-12-19")),false);
  r.original_listing.listing_last_seen_at="2026-12-13";
  assert.equal(packetCanExport(buildBuyerPacket(r,"2026-12-19")),true);
+});
+
+test("comparison displays dated review status without exposing source/finding text and labels old checks",()=>{
+ const r=structuredClone(record);r.current_underwriting.research={"Listing identity and status":{status:"Verified by user",finding:"private finding",reference:"private source",reviewed_on:"2026-12-18"}};
+ let summary=comparisonRow(r,"2026-12-19");
+ assert.match(summary.listingResearch,/User review recorded 2026-12-18/);
+ assert.ok(!JSON.stringify(summary).includes("private finding"));
+ summary=comparisonRow(r,"2026-12-25");
+ assert.match(summary.listingResearch,/Saved review needs recheck/);
 });
