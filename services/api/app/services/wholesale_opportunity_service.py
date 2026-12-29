@@ -163,7 +163,7 @@ def save_opportunity(data, organization_id, actor):
     original = snapshot(baseline)
     current = snapshot(canonical_underwriting(data.underwriting, baseline)) if data.underwriting else dict(original)
     if data.research is not None:
-        current["research"] = {topic: entry.model_dump(mode="json") for topic, entry in data.research.items()}
+        current["research"] = {topic: entry.model_dump(mode="json", exclude_none=True) for topic, entry in data.research.items()}
     return WholesaleOpportunityRepository.save({
         "p_organization_id": organization_id, "p_actor_id": actor,
         "p_scanner_id": str(data.scanner_id), "p_provider_id": source_id,
@@ -218,7 +218,7 @@ def update_opportunity(organization_id, actor, property_id, data):
     baseline = WholesaleUnderwritingInput.model_validate(original["original_underwriting"]["assumptions"])
     current = snapshot(canonical_underwriting(data.underwriting, baseline))
     if data.research is not None:
-        current["research"] = {topic: entry.model_dump(mode="json") for topic, entry in data.research.items()}
+        current["research"] = {topic: entry.model_dump(mode="json", exclude_none=True) for topic, entry in data.research.items()}
     elif "research" in original.get("current_underwriting", {}):
         # Older clients omit this field; preserve the last saved revision.
         current["research"] = original["current_underwriting"]["research"]
