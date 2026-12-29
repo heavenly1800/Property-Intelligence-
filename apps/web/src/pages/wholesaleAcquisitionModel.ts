@@ -1,5 +1,5 @@
 import type { Deal } from "./wholesaleAnalysisModel.ts";
-import { listingFreshness, validIsoDay } from "./wholesaleCacheInventory.ts";
+import { listingFreshness, listingReviewAgeDays, validIsoDay } from "./wholesaleCacheInventory.ts";
 
 export const exclusionOptions = {
   reo: "Bank-owned / REO",
@@ -206,7 +206,7 @@ export const researchTopics = [...coreResearchTopics, "Title and liens", "Compar
 export type ResearchTopic = typeof researchTopics[number];
 export const researchStates = ["Unknown", "Unverified", "Provisionally supported", "Verified by user",
   "Conflicting evidence", "Not applicable"] as const;
-export type ResearchEntry = { status: typeof researchStates[number]; finding: string; reference: string };
+export type ResearchEntry = { status: typeof researchStates[number]; finding: string; reference: string; reviewed_on?: string | null };
 export type ResearchDraft = Partial<Record<ResearchTopic, ResearchEntry>>;
 export const emptyResearchEntry: ResearchEntry = { status: "Unknown", finding: "", reference: "" };
 export const RESEARCH_NOTE_PREFIX = "Acquisition due diligence";
@@ -229,29 +229,75 @@ export const diligenceChecklist = {
 export type DiligenceItem = keyof typeof diligenceChecklist;
 export const diligenceItems = Object.keys(diligenceChecklist) as DiligenceItem[];
 
-export function researchEntryComplete(entry?: ResearchEntry): boolean {
-  return entry?.status === "Verified by user" && Boolean(entry.finding.trim() && entry.reference.trim());
+const currentTopics=new Set<ResearchTopic>(["Listing identity and status","Full purchase price","Transaction type","Contract assignability","End buyer suitability"]);
+const todayIso=()=>new Date().toISOString().slice(0,10);
+export function researchReviewDate(value:unknown,today=todayIso()):string|null {
+  const date=validIsoDay(value);
+  return typeof value==="string"&&date===value&&validIsoDay(today)!==null&&date<=today?date:null;
+}
+/** A historical verified label is retained, not silently recertified on reopen. */
+export function researchEntryComplete(entry?: ResearchEntry,today=todayIso()): boolean {
+  return entry?.status === "Verified by user" && typeof entry.finding==="string"&&typeof entry.reference==="string"&&
+    Boolean(entry.finding.trim() && entry.reference.trim() && researchReviewDate(entry.reviewed_on,today));
+}
+export function currentResearchComplete(topic:ResearchTopic,entry?:ResearchEntry,today=todayIso()):boolean{
+  if(!researchEntryComplete(entry,today))return false;
+  return !currentTopics.has(topic)||(Date.parse(today)-Date.parse(entry!.reviewed_on!))/86400000<listingReviewAgeDays;
+}
+export function researchReviewDetail(topic:ResearchTopic,entry?:ResearchEntry,today=todayIso()):string|null{
+  if(entry?.status!=="Verified by user")return null;
+  const date=researchReviewDate(entry.reviewed_on,today);
+  if(!entry.finding?.trim()||!entry.reference?.trim())return "Enter the reviewed finding, its source and check date before selecting Verified by user.";
+  if(!date)return "Previously marked verified; check date missing or invalid. Recheck the source and record the date.";
+  if(!currentResearchComplete(topic,entry,today))return "Review recorded "+date+"; this time-sensitive finding is at least seven days old. Check it again.";
+  return "User review recorded "+date+". This is not independent verification.";
+}
+/** Changing the content, source, or review date cannot carry an earlier verification. */
+export function editResearchEntry(previous:ResearchEntry|undefined,patch:Partial<ResearchEntry>):ResearchEntry{
+  const before=previous??emptyResearchEntry;
+  const changed=(["finding","reference","reviewed_on"] as const).some(key=>key in patch&&(patch[key]??null)!==(before[key]??null));
+  const after={...before,...patch};
+  if(changed&&before.status==="Verified by user"){
+    after.status="Unverified";
+    // A different finding or source needs a fresh explicitly entered check date.
+    if((patch.finding!==undefined&&patch.finding!==before.finding)||(patch.reference!==undefined&&patch.reference!==before.reference))after.reviewed_on=null;
+  }
+  return after;
 }
 export function researchEntryStarted(entry?: ResearchEntry): boolean {
-  return Boolean(entry && (entry.status !== "Unknown" || entry.finding.trim() || entry.reference.trim()));
+  return Boolean(entry && (entry.status !== "Unknown" || entry.finding.trim() || entry.reference.trim() || entry.reviewed_on));
 }
 export function diligenceHasConflict(draft: ResearchDraft, item: DiligenceItem): boolean {
   return diligenceChecklist[item].some(topic => draft[topic]?.status === "Conflicting evidence");
 }
-export function autoDiligenceChecks(draft: ResearchDraft): DiligenceItem[] {
-  return diligenceItems.filter(item => diligenceChecklist[item].every(topic => researchEntryComplete(draft[topic])));
+export function diligenceNeedsRecheck(draft:ResearchDraft,item:DiligenceItem,today=todayIso()):boolean{
+  return diligenceChecklist[item].some(topic=>draft[topic]?.status==="Verified by user"&&!currentResearchComplete(topic,draft[topic],today));
+}
+export function autoDiligenceChecks(draft: ResearchDraft,today=todayIso()): DiligenceItem[] {
+  return diligenceItems.filter(item => diligenceChecklist[item].every(topic => currentResearchComplete(topic,draft[topic],today)));
+}
+/** Existing independent manual checks without contradictory dated evidence are
+ * retained. Archived undated/stale auto-checks are displayed as needing review. */
+export function effectiveDiligenceChecks(draft:ResearchDraft,checked:readonly string[],today=todayIso()):DiligenceItem[]{
+  const automatic=new Set<string>(autoDiligenceChecks(draft,today));
+  return diligenceItems.filter(item=>!diligenceHasConflict(draft,item)&&!diligenceNeedsRecheck(draft,item,today)&&(automatic.has(item)||checked.includes(item)));
 }
 export function syncDiligenceChecks(previous: ResearchDraft, next: ResearchDraft, checked: readonly string[]): string[] {
   const oldAuto = new Set<string>(autoDiligenceChecks(previous));
   const newAuto = new Set<string>(autoDiligenceChecks(next));
-  return diligenceItems.filter(item => !diligenceHasConflict(next, item) && (newAuto.has(item) || (checked.includes(item) && !oldAuto.has(item))));
+  const sameEntry=(topic:ResearchTopic)=>{
+    const a=previous[topic]??emptyResearchEntry,b=next[topic]??emptyResearchEntry;
+    return a.status===b.status&&a.finding===b.finding&&a.reference===b.reference&&(a.reviewed_on??null)===(b.reviewed_on??null);
+  };
+  return diligenceItems.filter(item => !diligenceHasConflict(next, item)&&!diligenceNeedsRecheck(next,item)&&
+    (newAuto.has(item) || (checked.includes(item) && !oldAuto.has(item)&&diligenceChecklist[item].every(sameEntry))));
 }
 
 export function researchNote(draft: ResearchDraft) {
   const lines = researchTopics.flatMap(topic => {
     const entry = draft[topic];
     if (!entry || (entry.status === "Unknown" && !entry.finding.trim() && !entry.reference.trim())) return [];
-    return [[topic, entry.status, entry.finding.trim(), entry.reference.trim()].filter(Boolean).join(" | ")];
+    return [[topic, entry.status, entry.finding.trim(), entry.reference.trim(), entry.reviewed_on? "Checked "+entry.reviewed_on : "Check date not recorded"].filter(Boolean).join(" | ")];
   });
   return lines.length ? [RESEARCH_NOTE_PREFIX, ...lines].join("\n") : "";
 }
@@ -259,7 +305,7 @@ export function researchNote(draft: ResearchDraft) {
 export function researchReadiness(assessment: ReturnType<typeof assessAcquisition>, draft: ResearchDraft) {
   if (assessment.view !== "recommended") return assessment.readiness;
   const critical = coreResearchTopics.filter(topic => topic !== "Seller motivation evidence" && topic !== "Other acquisition restrictions");
-  if (critical.every(topic => researchEntryComplete(draft[topic])) &&
-    !Object.values(draft).some(entry => entry.status === "Conflicting evidence")) return "Ready for seller outreach";
+  if (critical.every(topic => currentResearchComplete(topic,draft[topic])) &&
+    !Object.values(draft).some(entry => entry.status === "Conflicting evidence")) return "Research recorded; review before seller outreach";
   return researchNote(draft) ? "Due diligence in progress" : assessment.readiness;
 }

@@ -20,7 +20,7 @@ import { listingRepresentationLabel } from "./wholesaleConditionModel";
 import { activeRepairBudget } from "./repairEvidenceModel";
 import { repairSourceLabels } from "./repairBudgetModel";
 import { applyPhotoRepairRange } from "./wholesalePhotoEvidenceModel";
-import { auctionStatus, syncDiligenceChecks, type Exclusion } from "./wholesaleAcquisitionModel";
+import { auctionStatus, effectiveDiligenceChecks, syncDiligenceChecks, type Exclusion } from "./wholesaleAcquisitionModel";
 import { initialDraft, initialMatchedDraft, matchingNegotiationPrice, negotiatedProfitEstimate, negotiationProfitWindow, percent, restoreMarketValues, safeListingLink, scannerPath, scenarioNames, usd, withScenarioSellerPrice } from "./wholesaleAnalysisModel";
 import type { Comp, Deal, ScanResult, ScannerAssumptions, ScenarioName, UnderwritingDraft, UnderwritingOutcome, UnderwritingResult, WorkspaceNotes } from "./wholesaleAnalysisModel";
 import { buyerCostBreakdown, comparableAddressLink, comparableEvidenceFit, maxNegotiatedSellerPrice, scenarioMoneyRange,
@@ -466,7 +466,7 @@ export default function WholesalePropertyAnalysis({ row, market, assumptions, co
         </details>
         <SellerProposalWorkspace onDraftReady={setProposalPrepared} onDeliveryStatus={setDeliveryStatus} key={row.address} row={row} suggestedPrice={centralSeller} editable={editable} crmPropertyId={crmPropertyId} />
         {crmPanel}
-        <details id="deal-evidence-checks" open={technicalView} className="command-card"><summary>Due diligence research ({notes?.checked?.length ?? 0} of 9 checked)</summary><WholesaleDueDiligence row={row} exclusions={exclusions} draft={notes?.research ?? {}}
+        <details id="deal-evidence-checks" open={technicalView} className="command-card"><summary>Due diligence research ({effectiveDiligenceChecks(notes?.research??{},notes?.checked??[]).length} of 9 checked)</summary><WholesaleDueDiligence row={row} exclusions={exclusions} draft={notes?.research ?? {}}
           setDraft={research => updateNotes(current => ({ ...current, research,
             checked: syncDiligenceChecks(current.research ?? {}, research, current.checked ?? []) }))}
           checked={notes?.checked ?? []}
