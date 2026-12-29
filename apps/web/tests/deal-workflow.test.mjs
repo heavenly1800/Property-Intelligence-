@@ -5,7 +5,7 @@ import {dealWorkflow} from "../src/pages/dealWorkflowModel.ts";
 import {diligenceItems} from "../src/pages/wholesaleAcquisitionModel.ts";
 const row={address:"Fixture",listing_last_seen_at:new Date().toISOString(),acquisition_evidence:{auction_screen:{status:"likely_non_auction"},transactions:[],price_warnings:[]}};
 const progress={proposalPrepared:false,deliveryStatus:null};
-const check={status:"Verified by user",finding:"Reviewed current terms",reference:"Fixture source"};
+const check={status:"Verified by user",reviewed_on:new Date().toISOString().slice(0,10),finding:"Reviewed current terms",reference:"Fixture source"};
 const sale={"Listing identity and status":check,"Full purchase price":check,"Transaction type":check};
 test("unknown source or incomplete evidence stays unverified",()=>{
  assert.equal(dealWorkflow(row,{},false,progress,true).next.id,"sale");

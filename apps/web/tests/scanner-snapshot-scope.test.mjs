@@ -67,7 +67,7 @@ test("stale listing retains conditional finance but never appears ready or unfla
  assert.equal(assessAcquisition(base).view,"verification");
  assert.equal(reviewFlag(stale),true);
  assert.equal(screenFinancialMatches([stale],0,200000,10000).rows.length,1);
- const research=Object.fromEntries(["Listing identity and status","Full purchase price","Transaction type"].map(topic=>[topic,{status:"Verified by user",finding:"fixture",reference:"fixture"}]));
+ const research=Object.fromEntries(["Listing identity and status","Full purchase price","Transaction type"].map(topic=>[topic,{status:"Verified by user",reviewed_on:new Date().toISOString().slice(0,10),finding:"fixture",reference:"fixture"}]));
  const progress={proposalPrepared:false,deliveryStatus:null};
  assert.equal(dealWorkflow(fresh,{research},true,progress,true).steps[0].status,"checked");
  const flow=dealWorkflow(stale,{research},true,progress,true);

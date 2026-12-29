@@ -70,16 +70,16 @@ test("price bounds, evidence warnings, and views narrow results without changing
 test("research notes retain attributed findings and outreach needs verified evidence", () => {
   const assessment = assessAcquisition(clean);
   assert.equal(researchReadiness(assessment, {}), "Potential acquisition lead");
-  const draft = { "Full purchase price": { status: "Verified by user", finding: "Confirmed full list price", reference: "Listing sheet" } };
+  const draft = { "Full purchase price": { status: "Verified by user", reviewed_on:new Date().toISOString().slice(0,10), finding: "Confirmed full list price", reference: "Listing sheet" } };
   assert.match(researchNote(draft), /Full purchase price \| Verified by user \| Confirmed full list price \| Listing sheet/);
   assert.equal(researchReadiness(assessment, draft), "Due diligence in progress");
   const incomplete = Object.fromEntries(researchTopics.map(topic =>
-    [topic, { status: "Verified by user", finding: "", reference: "Evidence reference" }]));
+    [topic, { status: "Verified by user", reviewed_on:new Date().toISOString().slice(0,10), finding: "", reference: "Evidence reference" }]));
   assert.equal(researchReadiness(assessment, incomplete), "Due diligence in progress");
   const verified = Object.fromEntries(researchTopics.map(topic =>
-    [topic, { status: "Verified by user", finding: "Reviewed finding", reference: "Evidence reference" }]));
-  assert.equal(researchReadiness(assessment, verified), "Ready for seller outreach");
-  assert.notEqual(researchReadiness(assessAcquisition(withSignals(signal("auction"))), verified), "Ready for seller outreach");
+    [topic, { status: "Verified by user", reviewed_on:new Date().toISOString().slice(0,10), finding: "Reviewed finding", reference: "Evidence reference" }]));
+  assert.equal(researchReadiness(assessment, verified), "Research recorded; review before seller outreach");
+  assert.notEqual(researchReadiness(assessAcquisition(withSignals(signal("auction"))), verified), "Research recorded; review before seller outreach");
 });
 
 test("listed negotiation can qualify below ask without hiding pricing or evidence warnings", () => {
@@ -148,7 +148,7 @@ test("research and independent filters expose financial paths without allowing w
 test("diligence auto-checks require explicit verification, a finding and evidence source", async () => {
   const { autoDiligenceChecks, syncDiligenceChecks, diligenceItems, diligenceChecklist } =
     await import("../src/pages/wholesaleAcquisitionModel.ts");
-  const verified = {status:"Verified by user",finding:"Confirmed from actual source",reference:"Source reference"};
+  const verified = {status:"Verified by user",reviewed_on:new Date().toISOString().slice(0,10),finding:"Confirmed from actual source",reference:"Source reference"};
   const availability = "Verify listing availability";
   const ownership = "Verify ownership and title";
   const oldManual = "Confirm transaction expenses";
@@ -176,4 +176,28 @@ test("conflicting research removes a prior check and never completes a grouped i
   const conflict = {"Title and liens": {status:"Conflicting evidence",finding:"Title report differs",reference:"Title report"} };
   assert.equal(diligenceHasConflict(conflict,item),true);
   assert.deepEqual(syncDiligenceChecks({}, conflict, [item,"Review comparable sales"]),["Review comparable sales"]);
+});
+
+test("old undated checks remain historical; edited verified fields require new date and review",async()=>{
+ const {researchEntryComplete,currentResearchComplete,effectiveDiligenceChecks,editResearchEntry,syncDiligenceChecks,researchReviewDetail}=await import("../src/pages/wholesaleAcquisitionModel.ts");
+ const topic="Listing identity and status",item="Verify listing availability";
+ const today="2026-12-28",dated={status:"Verified by user",finding:"Reviewed source",reference:"Fixture",reviewed_on:"2026-12-27"};
+ const old={...dated,reviewed_on:undefined};
+ assert.equal(researchEntryComplete(old,today),false);
+ assert.deepEqual(effectiveDiligenceChecks({[topic]:old},[item],today),[]);
+ assert.match(researchReviewDetail(topic,old,today),/check date missing/);
+ const stale={...dated,reviewed_on:"2026-12-21"};
+ assert.equal(currentResearchComplete(topic,stale,today),false);
+ assert.equal(currentResearchComplete("Property characteristics",stale,today),true);
+ assert.equal(researchEntryComplete({...dated,reviewed_on:"2027-01-01"},today),false);
+ assert.equal(researchEntryComplete({...dated,reviewed_on:"2026-02-30"},today),false);
+ const changedFinding=editResearchEntry(dated,{finding:"New observation"});
+ assert.equal(changedFinding.status,"Unverified");assert.equal(changedFinding.reviewed_on,null);
+ assert.equal(changedFinding.reference,"Fixture");
+ const changedSource=editResearchEntry(dated,{reference:"New source"});assert.equal(changedSource.status,"Unverified");assert.equal(changedSource.reviewed_on,null);
+ const changedDate=editResearchEntry(dated,{reviewed_on:"2026-12-28"});assert.equal(changedDate.status,"Unverified");
+ assert.deepEqual(editResearchEntry(dated,{reference:"Fixture"}),dated);
+ const withNow={...dated,reviewed_on:new Date().toISOString().slice(0,10)};
+ assert.deepEqual(syncDiligenceChecks({[topic]:withNow},{[topic]:editResearchEntry(withNow,{finding:"Changed"})},[item,"Review comparable sales"]),["Review comparable sales"]);
+ assert.deepEqual(effectiveDiligenceChecks({},[item],today),[item]); // independent manual check retained
 });
