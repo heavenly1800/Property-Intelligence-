@@ -1,9 +1,10 @@
 """Validated requests for scanner results and organization-scoped CRM saves."""
 
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from app.schemas.wholesale_underwriting import WholesaleUnderwritingInput
 from app.schemas.wholesale_strategy import WholesaleStrategy
@@ -41,6 +42,23 @@ class ResearchEntry(BaseModel):
     status: ResearchStatus
     finding: Annotated[str, StringConstraints(max_length=300)]
     reference: Annotated[str, StringConstraints(max_length=250)]
+    # Optional for historical saved records. A missing date never becomes today's date.
+    reviewed_on: date | None = None
+
+    @field_validator("reviewed_on", mode="before")
+    @classmethod
+    def checked_date(cls, value):
+        if value is None:
+            return None
+        if not isinstance(value, str) or len(value) != 10:
+            raise ValueError("Review date must be a YYYY-MM-DD calendar date.")
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("Review date must be a valid calendar date.") from None
+        if day.isoformat() != value or day > datetime.now(timezone.utc).date():
+            raise ValueError("Review date cannot be invalid or in the future.")
+        return day
 
 
 ResearchDraft = Annotated[dict[ResearchTopic, ResearchEntry], Field(max_length=18)]
