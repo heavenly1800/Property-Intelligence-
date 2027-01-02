@@ -99,3 +99,15 @@ export function contactRestricted(contacts: ConsentContact[], channel: "email" |
     return match && (contact.do_not_contact === true || status === "opted_out" || status === "prohibited" || Boolean(channel === "email" ? contact.email_opted_out_at : contact.sms_opted_out_at));
   });
 }
+
+/** Local comparison of the saved asking price, modeled seller target and draft.
+ * Never produces a new modeled offer, acceptance probability or send approval. */
+export function sellerPriceReview(asking:number|null|undefined,modeled:number|null|undefined,draft:number|null|undefined) {
+ const valid=(n:number|null|undefined)=>typeof n==="number"?validProposedPrice(n):null;
+ const ask=valid(asking),target=valid(modeled),price=valid(draft);
+ const delta=(left:number,right:number)=>Math.round((left-right)*100)/100;
+ return {asking:ask,modeled:target,draft:price,
+  targetReduction:ask!==null&&target!==null?delta(ask,target):null,
+  draftReduction:ask!==null&&price!==null?delta(ask,price):null,
+  draftAboveTarget:price!==null&&target!==null?delta(price,target):null};
+}

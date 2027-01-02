@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import FormattedNumberInput from "../components/ui/FormattedNumberInput";
 import { canManageAcquisition, crmPropertyPath, safeListingLink, usd } from "./wholesaleAnalysisModel";
 import type { Deal } from "./wholesaleAnalysisModel";
-import { applyProposalSuggestions, buildSellerProposal, contactRestricted, initialProposalContact, proposalEmail, proposalPhone, sellerProposalMailto, suggestedProposalTerms, validProposedPrice } from "./sellerProposalModel";
+import { applyProposalSuggestions, buildSellerProposal, contactRestricted, initialProposalContact, proposalEmail, proposalPhone, sellerProposalMailto, suggestedProposalTerms, validProposedPrice, sellerPriceReview } from "./sellerProposalModel";
 import { api } from "../lib/api";
 import SellerOfferDelivery from "./SellerOfferDelivery";
 import type { ProposalSuggestions, SellerProposal } from "./sellerProposalModel";
@@ -112,6 +112,7 @@ function SellerProposalEditor({ row, suggestedPrice, editable, crmPropertyId, on
   const source = safeListingLink(row.listing_source_url);
   const link = source ?? safeListingLink(row.listing_search_url);
   const proposal = buildSellerProposal(draft);
+  const priceReview = sellerPriceReview(row.asking_price,suggestedPrice,draft.price);
   const draftReady=Boolean(permitted&&proposal&&draft.sender.trim()&&verified&&proposalEmail(recipient)&&!crmLoading&&!crm?.failed&&!emailRestricted);
   useEffect(()=>{onDraftReady?.(draftReady);if(!draftReady)onDeliveryStatus?.(null);},[draftReady,onDraftReady,onDeliveryStatus]);
   const mailto = verified && permitted && !crmLoading && !emailRestricted ? sellerProposalMailto(recipient, draft) : null;
@@ -189,6 +190,17 @@ function SellerProposalEditor({ row, suggestedPrice, editable, crmPropertyId, on
         <summary>Draft a proposed offer (not binding)</summary>
         <p>Nothing is sent until you explicitly review and confirm delivery. This is a draft for discussing the price and terms, not a binding offer or proof that you have funding. Review any applicable wholesaling disclosure requirements before contacting the seller.</p>
         <p className="scanner-muted">The proposed price starts with the modeled seller price, not an accepted offer. {prefill.name || prefill.email ? "A single listing representative was filled in from the cached listing; verify their identity and contact information." : "No single listing representative could be identified; choose or enter one if known."} You can edit every field.</p>
+        <div className="facts-card" aria-label="Review your negotiating prices">
+          <strong>Review your negotiating prices</strong>
+          <dl><dt>Cached asking price</dt><dd>{usd(priceReview.asking)}</dd>
+            <dt>Modeled seller price</dt><dd>{usd(priceReview.modeled)}</dd>
+            <dt>Your draft price</dt><dd>{usd(priceReview.draft)}</dd></dl>
+          {priceReview.targetReduction!==null&&<p>{priceReview.targetReduction>=0?usd(priceReview.targetReduction)+" below cached asking at modeled price.":usd(-priceReview.targetReduction)+" above cached asking at modeled price."}</p>}
+          {priceReview.draftAboveTarget!==null&&priceReview.draftAboveTarget!==0&&<p className="wholesale-warning">{priceReview.draftAboveTarget>0?usd(priceReview.draftAboveTarget)+" above modeled price.":usd(-priceReview.draftAboveTarget)+" below modeled price."} Recalculate the buyer economics if you change the price.</p>}
+          {priceReview.modeled===null&&<p className="wholesale-warning">No valid modeled price available. Complete underwriting before choosing a negotiation price.</p>}
+          <ul><li>Verify the listing is still available, asking price and representative are current.</li><li>Check comparable sales, repairs, costs, title and allowable terms before committing.</li><li>Check buyer criteria and funding independently; review disclosure and assignment requirements.</li></ul>
+          <p className="scanner-muted">These are draft-review cues only. No seller acceptance, buyer commitment or title/payoff verification is implied.</p>
+        </div>
         <div className="wholesale-actions">
           <button type="button" className="wholesale-button" onClick={() => fillSuggestions(suggestedProposalTerms)}>Draft suggested terms and message (free)</button>
         </div>
