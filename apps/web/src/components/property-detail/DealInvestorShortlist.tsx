@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {api} from "../../lib/api";
-import {shortlistWarnings,shortlistStages,validStageReview,type CandidateSelection,type ShortlistCandidate,type ShortlistStage} from "../../pages/dealInvestorShortlistModel";
+import {shortlistWarnings,shortlistStages,validStageReview,nextShortlistReview,sortShortlistForReview,type CandidateSelection,type ShortlistCandidate,type ShortlistStage} from "../../pages/dealInvestorShortlistModel";
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:"Shortlist unavailable.";
 export function useInvestorShortlist(propertyId:string|undefined,permitted:boolean,onCount?:(n:number)=>void){
@@ -32,6 +32,7 @@ function CandidateCard({row,currentPrice,state}:{row:ShortlistCandidate;currentP
  return <article className="facts-card"><h4>{row.display_name}</h4>
   <p>{row.source_kind==="private_directory"?"Private buyer preferences":"Cached business-owner records"} · {shortlistStages[row.stage]}</p>
   <p>{row.reason}</p><small>Source date {row.source_at?new Date(row.source_at).toLocaleDateString():"Unknown"} · Modeled buyer price when selected {money(row.modeled_buyer_price)}. No buyer interest or funds verified.</small>
+  <p><strong>Next review:</strong> {nextShortlistReview(row,currentPrice).label}</p>
   {shortlistWarnings(row,currentPrice).map(message=><p key={message} className="scanner-muted">{message}</p>)}
   <details><summary>Record your independent review</summary>
    <label className="wholesale-field">Review stage<select value={stage} onChange={e=>setStage(e.target.value as ShortlistStage)}>{Object.entries(shortlistStages).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label>
@@ -46,12 +47,12 @@ function CandidateCard({row,currentPrice,state}:{row:ShortlistCandidate;currentP
 export default function DealInvestorShortlist({propertyId,currentPrice,state}:{propertyId?:string;currentPrice?:number|null;state:ShortlistState}){
  return <section className="facts-card" aria-labelledby="investor-shortlist-heading">
   <h3 id="investor-shortlist-heading">Private buyer shortlist {state.rows&&`(${state.rows.length})`}</h3>
-  <p>Save promising business candidates or buyers from your private list to this deal. This is private to acquisition managers; it is not included in reports or shared with buyers.</p>
+  <p>Save promising business candidates or buyers from your private list to this deal. This is private to acquisition managers; it is not included in reports or shared with buyers. Rechecks are listed first, followed by outstanding review steps; this is not a ranking of buyer interest.</p>
   {!propertyId?<p>Save this deal first, then add candidates from either search below.</p>:<>
    {state.error&&<p role="alert">{state.error} <button type="button" disabled={state.busy} onClick={()=>void state.refresh()}>Reload shortlist</button></p>}
    {state.rows===null&&!state.error&&<p role="status">Loading private shortlist…</p>}
    {state.rows?.length===0&&<p>No candidates saved. Use the research or matching buttons below.</p>}
-   {state.rows?.map(row=><CandidateCard key={row.candidate_id+":"+row.version} row={row} currentPrice={currentPrice} state={state}/>)}
+   {state.rows&&sortShortlistForReview(state.rows,currentPrice).map(row=><CandidateCard key={row.candidate_id+":"+row.version} row={row} currentPrice={currentPrice} state={state}/>)}
   </>}
   {state.busy&&<p role="status">Saving shortlist changes…</p>}
  </section>;
