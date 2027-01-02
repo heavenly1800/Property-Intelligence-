@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
+import { preferenceReview } from "../../pages/dealInvestorShortlistModel";
 import type { privateMatchDraft } from "../../pages/buyerResearchModel";
 
 type Subject = NonNullable<ReturnType<typeof privateMatchDraft>>;
@@ -46,12 +47,12 @@ export default function PrivateBuyerMatchPanel({ subject,onShortlist,savedIds,sh
     {error && <p role="alert" className="wholesale-warning">{error}</p>}
     {matches && <div aria-live="polite">
       <p><strong>{matches.length} matching buyer{matches.length === 1 ? "" : "s"}</strong> from your private list. Matching does not verify current interest or funds.</p>
-      {matches.length === 0 && <p>No active private buyers match all criteria. There may still be other investors in this market.</p>}
+      {matches.length === 0 && <p>No active private buyers match all criteria. Check whether the selected strategy and modeled buyer price are correct, then review the buyers in your private list. Do not infer that other investors are unavailable.</p>}
       {matches.map(match => <article className="facts-card" key={match.buyer_id}>
         <h4>{match.buyer_name}</h4>
         <p>4 of 4 preferences matched · {match.source === "buyer_opt_in" ? "Buyer opted in" : "Authorized user entry"}</p>
         <ul>{match.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
-        <p>Preferences updated {new Date(match.updated_at).toLocaleDateString()}. Confirm directly before relying on them.</p>
+        <p>Preferences updated {new Date(match.updated_at).toLocaleDateString()}. {preferenceReview(match.updated_at).label}</p>
         {onShortlist&&<button type="button" className="wholesale-button" disabled={shortlistBusy||savedIds?.has(match.buyer_id)} onClick={()=>onShortlist(match.buyer_id,strategy)}>{savedIds?.has(match.buyer_id)?"Saved to shortlist":"Save to deal shortlist"}</button>}
       </article>)}
     </div>}

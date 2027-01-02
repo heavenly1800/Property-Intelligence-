@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import DailyDealShortlist from "./DailyDealShortlist";
+import { useWholesaleMarket } from "../context/WholesaleMarketSession";
 import { Link } from "react-router-dom";
 import { marketDiscoveryPath } from "./marketDiscoveryModel";
 import { savedOpportunitiesPath } from "./savedOpportunitiesModel";
@@ -18,6 +20,7 @@ import { getNotifications, getUnreadCount } from "../services/notificationServic
 import type { Notification } from "../types/notification";
 
 export default function Dashboard() {
+  const [market] = useWholesaleMarket();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -55,6 +58,7 @@ export default function Dashboard() {
           <Link className="pi-action secondary" to={savedOpportunitiesPath}>Saved deals</Link>
         </div>
       </section>
+      <DailyDealShortlist result={market.result} assumptions={market.lastAssumptions} minimum={market.lastMinimumPrice} maximum={market.lastAssumptions.max_price} exclusions={market.exclusions} dashboard />
       {loading && <p role="status">Loading dashboard…</p>}
       {error && !loading && <div className="dashboard-error" role="alert"><p>{error}</p>
         <button onClick={()=>setAttempt(a=>a+1)}>Retry dashboard</button></div>}

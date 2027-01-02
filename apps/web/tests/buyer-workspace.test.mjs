@@ -6,6 +6,7 @@ import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
 import ts from 'typescript';
 import * as researchModel from '../src/pages/buyerResearchModel.ts';
 import * as directoryModel from '../src/pages/buyerDirectoryModel.ts';
+import * as shortlistModel from '../src/pages/dealInvestorShortlistModel.ts';
 
 function load(file, imports) {
   const source=readFileSync(new URL('../src/components/property-detail/'+file+'.tsx',import.meta.url),'utf8');
@@ -55,6 +56,7 @@ test('in-page private matching requires chosen strategy and does not make reques
   let values=[], cursor=0;
   const calls=[];
   const panel=load("PrivateBuyerMatchPanel",{
+    '../../pages/dealInvestorShortlistModel':shortlistModel,
     react:{useState:initial=>{const i=cursor++;if(i>=values.length)values.push(initial);return[values[i],value=>values[i]=value];}},
     'react-router-dom':{Link:()=>null},
     '../../lib/api':{api:{post:async(...args)=>{calls.push(args);return {matches:[{buyer_id:"ID",buyer_name:"Authorized buyer",source:"buyer_opt_in",updated_at:"2026-12-27",reasons:["Budget","Market","Type","Strategy"]}]};}}},

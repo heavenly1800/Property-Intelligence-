@@ -38,6 +38,9 @@ import type { RecentSearch } from "./wholesaleSearchHistory";
 import { cacheDate, completeCache, findCachedMarket, liveCacheAllowed, validCacheInventory, listingFreshness } from "./wholesaleCacheInventory";
 import type { CachedMarket } from "./wholesaleCacheInventory";
 import MarketWatchlists from "./MarketWatchlists";
+import DailyDealShortlist from "./DailyDealShortlist";
+import { DealRescueEvidence } from "./DealRescueEvidence";
+import RejectedDealReview from "./RejectedDealReview";
 import { scannerSnapshotScope } from "./scannerSnapshotScope";
 import "./WholesaleScanner.css";
 
@@ -103,7 +106,7 @@ function MarketSummary({ result, technical }: { result: ScanResult; technical: b
   </details>;
 }
 
-function OpportunityCard({ row, result, assumptions, exclusions, match, technical, children, reviewedCondition, onReviewCondition }: { row: Deal; result: ScanResult; assumptions: ScannerAssumptions; exclusions: Exclusion[]; match: FinancialMatch; technical: boolean; children: ReactNode; reviewedCondition?: ReviewedCondition; onReviewCondition?: (value: ReviewedCondition | undefined) => void }) {
+function OpportunityCard({ row, result, assumptions, exclusions, minimum, maximum, match, technical, children, reviewedCondition, onReviewCondition }: { row: Deal; result: ScanResult; assumptions: ScannerAssumptions; exclusions: Exclusion[]; minimum: number; maximum: number; match: FinancialMatch; technical: boolean; children: ReactNode; reviewedCondition?: ReviewedCondition; onReviewCondition?: (value: ReviewedCondition | undefined) => void }) {
   const diagnostic = row.optimization;
   const acquisition = assessAcquisition(row, exclusions);
   const strategy = row.strategy_analysis?.central;
@@ -170,6 +173,7 @@ function OpportunityCard({ row, result, assumptions, exclusions, match, technica
     {Boolean(row.listing_anomalies?.length) && <p className="wholesale-warning">{row.listing_anomalies?.join(" · ")}</p>}
     {evidenceQuality(row) === "weak" && <p className="wholesale-warning">Not enough similar sales. Check the possible resale price before making an offer.</p>}
     <div className="scanner-card-actions">{children}</div>
+    <DealRescueEvidence row={row} result={result} assumptions={assumptions} minimum={minimum} maximum={maximum} exclusions={exclusions} technical={technical}/>
     <div className="facts-card">
       <strong>{conditionLabel(row)}</strong>
       <p className="scanner-muted">{row.acquisition_evidence?.remarks_available ? "Listing statements only, not AI observations or a physical inspection." : "The listing data supplied no usable descriptive remarks. The feed does not include listing photos."}</p>
@@ -697,6 +701,7 @@ export default function WholesaleScanner() {
         inputs={investmentInputs[strategyView] ?? {}}
         onApply={(key, values) => setInvestmentInputs(current => ({ ...current, [strategyView]: { ...current[strategyView], [key]: values } }))} />
         : <section className="scanner-results" aria-labelledby="scanner-results">
+        <DailyDealShortlist result={result} assumptions={lastAssumptions} minimum={minForResults} maximum={maxForResults} exclusions={exclusions} />
         <div className="scanner-section-heading"><h2 id="scanner-results">Matching deals</h2><span>{visible.length} of {matchingRows.length} qualifying shown</span></div>
         <div className="command-card" aria-label="Match criteria">
           <strong>{matchingRows.length} of {result.rows.length} screened listings match at least {minimumMatchPercent}%</strong>
@@ -706,6 +711,7 @@ export default function WholesaleScanner() {
           <p className="scanner-muted">Excluded: {matchScreen.rejected.price} price bounds · {matchScreen.rejected.auction} auction/bid listings · {matchScreen.rejected.unavailable} unavailable listings · {matchScreen.rejected.unverifiedSale} unverified sale methods · {matchScreen.rejected.terms} transaction/price restrictions · {matchScreen.rejected.evidence} insufficient financial evidence · {matchScreen.rejected.nonPositive} non-positive projected net · {matchScreen.rejected.belowTarget} below {minimumMatchPercent}% of target.</p>
           </details>
         </div>
+        <RejectedDealReview key={JSON.stringify([result.city,result.state,result.screened_at,minForResults,maxForResults])} rows={result.rows.filter(row=>!matchScreen.matches.has(row))} result={result} assumptions={lastAssumptions} minimum={minForResults} maximum={maxForResults} exclusions={exclusions} />
         <details className="command-card scanner-collapsible" open={technicalView}>
           <summary>Filter and sort matching deals</summary>
           <div className="scanner-filter-grid">
@@ -804,7 +810,7 @@ export default function WholesaleScanner() {
           <button type="button" className="wholesale-button" onClick={() => setMarket(current => ({ ...current, page: 0, acquisitionView: "all", filters: { ...defaultFilters, sort: "motivation" } }))}>Clear filters</button>
         </div>}
 
-        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result} assumptions={lastAssumptions} exclusions={exclusions} match={matchScreen.matches.get(row)!} technical={technicalView} reviewedCondition={reviewedCondition(row)} onReviewCondition={row.property_id ? value => {
+        <div className="scanner-cards">{page.items.map((row, index) => <OpportunityCard key={row.property_id ?? row.address + index} row={row} result={result} assumptions={lastAssumptions} exclusions={exclusions} minimum={minForResults} maximum={maxForResults} match={matchScreen.matches.get(row)!} technical={technicalView} reviewedCondition={reviewedCondition(row)} onReviewCondition={row.property_id ? value => {
             const id = row.property_id!;
             setMarket(current => ({ ...current, workspaces: { ...current.workspaces, [id]: { ...current.workspaces[id], reviewedCondition: value } } }));
           } : undefined}>

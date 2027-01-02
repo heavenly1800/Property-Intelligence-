@@ -1,0 +1,10 @@
+.daily-deal-shortlist{margin:1rem 0;padding:clamp(1rem,2.5vw,1.5rem);border:1px solid var(--pi-border, #354256);border-radius:14px}
+.daily-deal-title{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.daily-deal-title h2{margin:.2rem 0 .65rem}
+.daily-deal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:.8rem;margin-bottom:1.2rem}
+.daily-deal-card{padding:1rem;border-radius:10px;border:1px solid var(--pi-border,#354256);min-width:0;overflow-wrap:anywhere}
+.daily-deal-card h3{font-size:1rem;margin:0 0 .7rem}
+.daily-deal-card p{margin:.5rem 0;line-height:1.45}
+.daily-deal-card .daily-deal-freshness{font-size:.85rem;opacity:.9}
+.daily-deal-card details{margin:.6rem 0}
+.daily-deal-card .wholesale-button{display:inline-block;margin-top:.5rem}
