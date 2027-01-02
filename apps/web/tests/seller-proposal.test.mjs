@@ -76,3 +76,11 @@ test("an edited message is included in copy and encoded email draft while the fi
   assert.match(preview.body, /nonbinding expression of interest only/);
   assert.equal(new URL(sellerProposalMailto("agent@example.com", edit)).searchParams.get("body"), preview.body);
 });
+
+import {sellerPriceReview} from "../src/pages/sellerProposalModel.ts";
+test("draft negotiation review uses only validated supplied prices",()=>{
+ assert.deepEqual(sellerPriceReview(100000,85000,90000),{asking:100000,modeled:85000,draft:90000,targetReduction:15000,draftReduction:10000,draftAboveTarget:5000});
+ assert.equal(sellerPriceReview(100000,85000,80000).draftAboveTarget,-5000);
+ assert.equal(sellerPriceReview(100000,NaN,0).draftAboveTarget,null);
+ assert.equal(sellerPriceReview(100000,120000,150000).targetReduction,-20000);
+});
